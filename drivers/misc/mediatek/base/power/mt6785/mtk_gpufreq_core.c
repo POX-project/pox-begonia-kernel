@@ -2200,12 +2200,10 @@ static void __mt_gpufreq_clock_switch(unsigned int freq_new)
 	/* force parking if FHCTL not ready */
 	parking = true;
 #else
-	if (posdiv_power != g_posdiv_power) {
-		parking = true;
-		g_posdiv_power = posdiv_power;
-	} else {
-		parking = false;
-	}
+	/* Trust the register, not a cached copy, for the divider in use. */
+	parking = posdiv_power !=
+		((DRV_Reg32(MFGPLL_CON1) >> POSDIV_SHIFT) & 0x7);
+	g_posdiv_power = posdiv_power;
 #endif
 
 	if (parking) {
@@ -2218,6 +2216,14 @@ static void __mt_gpufreq_clock_switch(unsigned int freq_new)
 		 */
 		DRV_WriteReg32(MFGPLL_CON1, pll);
 		udelay(20);
+#ifdef CONFIG_MTK_FREQ_HOPPING
+		/*
+		 * The hopping controller owns the frequency word once it has
+		 * run, so CON1 alone only moves the divider. Set both.
+		 */
+		mt_dfs_general_pll(MFGPLL_FH_PLL, dds);
+		udelay(20);
+#endif
 		/* mainpll_d5(218.4MHz) to mfgpll_ck */
 		__mt_gpufreq_switch_to_clksrc(CLOCK_MAIN);
 #if MT_GPUFREQ_GED_READY == 1
