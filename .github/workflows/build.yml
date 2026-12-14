@@ -207,16 +207,12 @@ jobs:
           slot="$GITHUB_WORKSPACE/ramslot.cpio"
           printf 'POXRAMSLOT' > "$slot"
           truncate -s 4M "$slot"
-          for cfg in arch/arm64/configs/begonia_apatch_defconfig arch/arm64/configs/begonia_user_defconfig; do
-            printf 'CONFIG_INITRAMFS_SOURCE="%s"\nCONFIG_INITRAMFS_COMPRESSION_NONE=y\n' "$slot" >> "$cfg"
-            # /sys/power/pm_test, to exercise suspend without sleeping the SoC
-            printf 'CONFIG_PM_DEBUG=y\n' >> "$cfg"
-          done
+          printf 'CONFIG_INITRAMFS_SOURCE="%s"\nCONFIG_INITRAMFS_COMPRESSION_NONE=y\n' "$slot" >> arch/arm64/configs/pox_core.config
+          # /sys/power/pm_test, to exercise suspend without sleeping the SoC
+          printf 'CONFIG_PM_DEBUG=y\n' >> arch/arm64/configs/pox_core.config
           if [[ "$DEVTEST" == leakcheck ]]; then
-            for cfg in arch/arm64/configs/begonia_apatch_defconfig arch/arm64/configs/begonia_user_defconfig; do
-              printf '%s\n' CONFIG_DEBUG_FS=y CONFIG_DEBUG_KMEMLEAK=y CONFIG_DEBUG_KMEMLEAK_EARLY_LOG_SIZE=16000 \
-                CONFIG_SLUB_DEBUG=y CONFIG_SLUB_DEBUG_ON=y CONFIG_DEBUG_LIST=y CONFIG_DEBUG_ATOMIC_SLEEP=y >> "$cfg"
-            done
+            printf '%s\n' CONFIG_DEBUG_FS=y CONFIG_DEBUG_KMEMLEAK=y CONFIG_DEBUG_KMEMLEAK_EARLY_LOG_SIZE=16000 \
+              CONFIG_SLUB_DEBUG=y CONFIG_SLUB_DEBUG_ON=y CONFIG_DEBUG_LIST=y CONFIG_DEBUG_ATOMIC_SLEEP=y >> arch/arm64/configs/pox_core.config
           fi
 
       - name: Build kernel
