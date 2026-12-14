@@ -69,6 +69,22 @@ end:
 	FUNC_EXIT(FUNC_LV_POLICY);
 }
 
+#ifdef CONFIG_POX_OVERCLOCK
+/* Turns CPU thermal budgets on or off, as /proc/ppm/policy_status does. */
+void mt_ppm_pox_thermal_enable(bool enable)
+{
+	ppm_lock(&thermal_policy.lock);
+	if (thermal_policy.is_enabled != enable) {
+		thermal_policy.is_enabled = enable;
+		if (!enable)
+			thermal_policy.is_activated = false;
+		ppm_thermal_status_change_cb(enable);
+	}
+	ppm_unlock(&thermal_policy.lock);
+	mt_ppm_main();
+}
+#endif
+
 unsigned int mt_ppm_thermal_get_min_power(void)
 {
 	return (unsigned int)ppm_get_min_pwr_idx();

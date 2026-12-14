@@ -123,6 +123,11 @@ int mt_cpufreq_pox_set_ceiling(unsigned int little, unsigned int big);
 int mt_gpufreq_pox_set_ceiling(unsigned int khz);
 /* thermal core: the Xiaomi skin-temperature CPU cap, off while overclocked. */
 void pox_thermal_lift_skin_cap(bool lift);
+/* ppm and gpufreq: their own thermal limits. */
+void mt_ppm_pox_thermal_enable(bool enable);
+void mt_gpufreq_pox_ignore_thermal(bool ignore);
+
+static unsigned int pox_thermal_unlimited;
 
 /* "little big [gpu]" ceilings in kHz, 0 meaning stock. Never persisted. */
 static int pox_overclock_apply(const char *buf)
@@ -146,7 +151,8 @@ static int pox_overclock_apply(const char *buf)
 		WRITE_ONCE(pox_oc_little_khz, little);
 		WRITE_ONCE(pox_oc_big_khz, big);
 		pox_oc_gpu_khz = gpu;
-		pox_thermal_lift_skin_cap(little || big || gpu);
+		pox_thermal_lift_skin_cap(little || big || gpu ||
+					  pox_thermal_unlimited);
 		cpufreq_update_policy(0);
 		cpufreq_update_policy(6);
 	}
@@ -165,6 +171,48 @@ static ssize_t pox_overclock_store(struct kobject *kobj,
 
 static struct kobj_attribute pox_overclock_attr =
 	__ATTR(pox_overclock, 0644, pox_overclock_show, pox_overclock_store);
+
+/*
+ * Thermal throttling off: CPU budgets, the GPU thermal limit and the skin cap.
+ * The SoC's over-temperature shutdown and the battery and charger limits are
+ * not touched. Off at every boot.
+ */
+static int pox_thermal_apply(const char *buf)
+{
+	unsigned int off;
+
+	if (kstrtouint(buf, 10, &off) || off > 1)
+		return -EINVAL;
+
+	mutex_lock(&pox_overclock_lock);
+	WRITE_ONCE(pox_thermal_unlimited, off);
+	mt_ppm_pox_thermal_enable(!off);
+	mt_gpufreq_pox_ignore_thermal(off);
+	pox_thermal_lift_skin_cap(off || pox_oc_little_khz || pox_oc_big_khz ||
+				  pox_oc_gpu_khz);
+	cpufreq_update_policy(0);
+	cpufreq_update_policy(6);
+	mutex_unlock(&pox_overclock_lock);
+	return 0;
+}
+
+static ssize_t pox_thermal_show(struct kobject *kobj,
+				struct kobj_attribute *attr, char *buf)
+{
+	return sprintf(buf, "%u\n", READ_ONCE(pox_thermal_unlimited));
+}
+
+static ssize_t pox_thermal_store(struct kobject *kobj,
+				 struct kobj_attribute *attr,
+				 const char *buf, size_t count)
+{
+	int ret = pox_thermal_apply(buf);
+
+	return ret ? ret : count;
+}
+
+static struct kobj_attribute pox_thermal_attr =
+	__ATTR(pox_thermal_off, 0644, pox_thermal_show, pox_thermal_store);
 #endif
 
 static int pox_cpufreq_policy_notifier(struct notifier_block *nb,
@@ -3595,7 +3643,7 @@ static bool pox_manager_key_allowed(const char *key)
 		"battery_limit", "battery_bypass", "headphone_gain",
 		"mic_gain", "active_mic", "vibrator_strength",
 		"camera_4k60", "camera_log", "torch_brightness",
-		"wakelock_blocker", "overclock", "sensors",
+		"wakelock_blocker", "overclock", "sensors", "thermal_off",
 	};
 	int i;
 
@@ -3722,6 +3770,10 @@ static void pox_config_apply_line(const char *key, const char *val_str)
 	/* Two numbers, so it is handled before the single-number keys. */
 	if (strcmp(key, "overclock") == 0) {
 		pox_overclock_apply(val_str);
+		return;
+	}
+	if (strcmp(key, "thermal_off") == 0) {
+		pox_thermal_apply(val_str);
 		return;
 	}
 #endif
@@ -3884,6 +3936,7 @@ static int pox_config_proc_show(struct seq_file *m, void *v)
 	seq_printf(m, "overclock=%u %u %u\n",
 		   pox_oc_little_khz, pox_oc_big_khz, pox_oc_gpu_khz);
 	mutex_unlock(&pox_overclock_lock);
+	seq_printf(m, "thermal_off=%u\n", READ_ONCE(pox_thermal_unlimited));
 #endif
 	return 0;
 }
@@ -4393,6 +4446,8 @@ int init_pox_control(struct proc_dir_entry *parent)
 		ret = sysfs_create_file(kernel_kobj, &pox_overclock_attr.attr);
 		if (ret)
 			pr_warn("Pox overclock sysfs registration failed: %d\n", ret);
+		if (sysfs_create_file(kernel_kobj, &pox_thermal_attr.attr))
+			pr_warn("Pox thermal switch registration failed\n");
 	}
 #endif
 

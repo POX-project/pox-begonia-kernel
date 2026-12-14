@@ -2869,6 +2869,20 @@ static void __mt_update_gpufreqs_power_table(void)
 static void __mt_gpufreq_update_max_limited_idx(void);
 
 /* 0 for stock, or the clock of the fastest listed point above it. */
+/* Drops the GPU thermal limit, or lets the next thermal request set it again. */
+void mt_gpufreq_pox_ignore_thermal(bool ignore)
+{
+	mutex_lock(&mt_gpufreq_power_lock);
+	g_thermal_protect_limited_ignore_state = ignore;
+	g_thermal_protect_power = 0;
+	if (ignore && g_opp_table) {
+		g_limited_idx_array[IDX_THERMAL_PROTECT_LIMITED] =
+			g_segment_max_opp_idx;
+		__mt_gpufreq_update_max_limited_idx();
+	}
+	mutex_unlock(&mt_gpufreq_power_lock);
+}
+
 #define POX_GPU_MAX_REAL_KHZ 852000
 
 int mt_gpufreq_pox_set_ceiling(unsigned int khz)
