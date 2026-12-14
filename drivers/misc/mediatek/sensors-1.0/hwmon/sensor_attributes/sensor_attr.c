@@ -19,6 +19,7 @@
 
 #define pr_fmt(fmt) "<HWMSEN> " fmt
 
+#include <linux/pox_sensors.h>
 #include "sensor_attr.h"
 #include "sensor_event.h"
 #include <linux/device.h>
@@ -100,6 +101,7 @@ int sensor_attr_register(struct sensor_attr_t *misc)
 	if (IS_ERR(misc->this_device))
 		goto out;
 	list_add(&misc->list, &sensor_attr_list);
+	pox_sensors_register(misc->minor, misc->name);
 	mutex_unlock(&sensor_attr_mtx);
 	err = sensor_event_register(misc->minor);
 	return err;

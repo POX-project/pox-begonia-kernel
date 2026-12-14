@@ -23,6 +23,7 @@
 #include "hwmsensor.h"
 #include <linux/init.h>
 #include <linux/mm.h>
+#include <linux/pox_sensors.h>
 #include <linux/module.h>
 #include <linux/poll.h>
 #include <linux/sched.h>
@@ -51,6 +52,9 @@ int sensor_input_event(unsigned char handle, const struct sensor_event *event)
 	struct sensor_event_client *client = &event_obj->client[handle];
 	unsigned int dummy = 0;
 	bool full;
+
+	if (event->flush_action == DATA_ACTION && pox_sensor_muted(handle))
+		return 0;
 
 	/* spin_lock safe, this function don't support interrupt context */
 	spin_lock(&client->buffer_lock);

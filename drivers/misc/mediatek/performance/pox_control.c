@@ -9,6 +9,7 @@
 
 #define pr_fmt(fmt) "[pox_control] " fmt
 
+#include <linux/pox_sensors.h>
 #include <linux/module.h>
 #include <linux/proc_fs.h>
 #include <linux/seq_file.h>
@@ -3594,7 +3595,7 @@ static bool pox_manager_key_allowed(const char *key)
 		"battery_limit", "battery_bypass", "headphone_gain",
 		"mic_gain", "active_mic", "vibrator_strength",
 		"camera_4k60", "camera_log", "torch_brightness",
-		"wakelock_blocker", "overclock",
+		"wakelock_blocker", "overclock", "sensors",
 	};
 	int i;
 
@@ -3708,6 +3709,12 @@ static void pox_config_apply_line(const char *key, const char *val_str)
 				     &t.rescue_opp);
 		if (matched >= 2)
 			pox_kprofile_custom_set(&t);
+		return;
+	}
+
+	/* Named pairs, so it is handled before the single-number keys. */
+	if (strcmp(key, "sensors") == 0) {
+		pox_sensors_apply(val_str);
 		return;
 	}
 
@@ -3866,6 +3873,12 @@ static int pox_config_proc_show(struct seq_file *m, void *v)
 	seq_printf(m, "sched_bore=%d\n", sysctl_sched_bore);
 	seq_printf(m, "wakelock_blocker=%d\n", pox_wakelock_blocker_get());
 	seq_printf(m, "usb_cdrom=%d\n", pox_usb_cdrom_get());
+	{
+		char sensors[96];
+
+		pox_sensors_print(sensors, sizeof(sensors));
+		seq_printf(m, "sensors=%s\n", sensors);
+	}
 #ifdef CONFIG_POX_OVERCLOCK
 	mutex_lock(&pox_overclock_lock);
 	seq_printf(m, "overclock=%u %u %u\n",

@@ -11,6 +11,7 @@
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
  * See http://www.gnu.org/licenses/gpl-2.0.html for more details.
  */
+#include <linux/pox_sensors.h>
 #include "imgsensor_cfg_table.h"
 #include <linux/platform_device.h>
 #include <linux/delay.h>
@@ -177,6 +178,9 @@ imgsensor_sensor_open(struct IMGSENSOR_SENSOR *psensor)
 #endif
 
 	IMGSENSOR_FUNCTION_ENTRY();
+
+	if (pox_camera_blocked())
+		return -EACCES;
 
 	if (psensor_func &&
 	    psensor_func->SensorOpen &&

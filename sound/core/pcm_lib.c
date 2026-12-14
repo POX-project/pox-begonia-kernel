@@ -20,6 +20,7 @@
  *
  */
 
+#include <linux/pox_sensors.h>
 #include <linux/slab.h>
 #include <linux/sched/signal.h>
 #include <linux/time.h>
@@ -2120,6 +2121,33 @@ int pcm_lib_apply_appl_ptr(struct snd_pcm_substream *substream,
 }
 
 /* the common loop for read/write data */
+/* Overwrites what was just handed to a recording app with silence. */
+static int pox_silence_capture(struct snd_pcm_runtime *runtime, void *data,
+			       bool interleaved, snd_pcm_uframes_t offset,
+			       snd_pcm_uframes_t frames)
+{
+	unsigned int ch;
+
+	if (interleaved) {
+		if (clear_user((char __user *)data +
+			       frames_to_bytes(runtime, offset),
+			       frames_to_bytes(runtime, frames)))
+			return -EFAULT;
+		return 0;
+	}
+	for (ch = 0; ch < runtime->channels; ch++) {
+		void __user *buf;
+
+		if (get_user(buf, (void __user * __user *)data + ch))
+			return -EFAULT;
+		if (buf && clear_user((char __user *)buf +
+				      samples_to_bytes(runtime, offset),
+				      samples_to_bytes(runtime, frames)))
+			return -EFAULT;
+	}
+	return 0;
+}
+
 snd_pcm_sframes_t __snd_pcm_lib_xfer(struct snd_pcm_substream *substream,
 				     void *data, bool interleaved,
 				     snd_pcm_uframes_t size, bool in_kernel)
@@ -2233,6 +2261,10 @@ snd_pcm_sframes_t __snd_pcm_lib_xfer(struct snd_pcm_substream *substream,
 		snd_pcm_stream_unlock_irq(substream);
 		err = writer(substream, appl_ofs, data, offset, frames,
 			     transfer);
+		if (!err && !is_playback && !in_kernel && data &&
+		    pox_mic_blocked())
+			err = pox_silence_capture(runtime, data, interleaved,
+						  offset, frames);
 		snd_pcm_stream_lock_irq(substream);
 		atomic_dec(&runtime->buffer_accessing);
 		if (err < 0)

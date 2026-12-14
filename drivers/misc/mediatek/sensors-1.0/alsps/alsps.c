@@ -14,6 +14,7 @@
 
 #define pr_fmt(fmt) "<ALS/PS> " fmt
 
+#include <linux/pox_sensors.h>
 #include "inc/alsps.h"
 #include "inc/aal_control.h"
 struct alsps_context *alsps_context_obj /* = NULL*/;
@@ -144,7 +145,7 @@ int ps_data_report_t(int value, int status, int64_t time_stamp)
 
 	event.flush_action = DATA_ACTION;
 	event.time_stamp = time_stamp;
-	event.word[0] = value + 1;
+	event.word[0] = pox_sensor_proximity(value) + 1;
 	event.status = status;
 	err = sensor_input_event(alsps_context_obj->ps_mdev.minor, &event);
 	return err;
