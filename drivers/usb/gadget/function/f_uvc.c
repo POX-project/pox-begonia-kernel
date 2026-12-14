@@ -223,7 +223,7 @@ uvc_function_ep0_complete(struct usb_ep *ep, struct usb_request *req)
 		uvc_event->data.length = min_t(unsigned int, req->actual,
 			sizeof(uvc_event->data.data));
 		memcpy(&uvc_event->data.data, req->buf, uvc_event->data.length);
-		v4l2_event_queue(&uvc->vdev, &v4l2_event);
+		v4l2_event_queue(uvc->vdev, &v4l2_event);
 	}
 }
 
@@ -257,7 +257,7 @@ uvc_function_setup(struct usb_function *f, const struct usb_ctrlrequest *ctrl)
 	memset(&v4l2_event, 0, sizeof(v4l2_event));
 	v4l2_event.type = UVC_EVENT_SETUP;
 	memcpy(&uvc_event->req, ctrl, sizeof(uvc_event->req));
-	v4l2_event_queue(&uvc->vdev, &v4l2_event);
+	v4l2_event_queue(uvc->vdev, &v4l2_event);
 
 	return 0;
 }
@@ -312,7 +312,7 @@ uvc_function_set_alt(struct usb_function *f, unsigned interface, unsigned alt)
 			memset(&v4l2_event, 0, sizeof(v4l2_event));
 			v4l2_event.type = UVC_EVENT_CONNECT;
 			uvc_event->speed = cdev->gadget->speed;
-			v4l2_event_queue(&uvc->vdev, &v4l2_event);
+			v4l2_event_queue(uvc->vdev, &v4l2_event);
 
 			uvc->state = UVC_STATE_CONNECTED;
 		}
@@ -338,7 +338,7 @@ uvc_function_set_alt(struct usb_function *f, unsigned interface, unsigned alt)
 
 		memset(&v4l2_event, 0, sizeof(v4l2_event));
 		v4l2_event.type = UVC_EVENT_STREAMOFF;
-		v4l2_event_queue(&uvc->vdev, &v4l2_event);
+		v4l2_event_queue(uvc->vdev, &v4l2_event);
 
 		uvc->state = UVC_STATE_CONNECTED;
 		return 0;
@@ -361,7 +361,7 @@ uvc_function_set_alt(struct usb_function *f, unsigned interface, unsigned alt)
 
 		memset(&v4l2_event, 0, sizeof(v4l2_event));
 		v4l2_event.type = UVC_EVENT_STREAMON;
-		v4l2_event_queue(&uvc->vdev, &v4l2_event);
+		v4l2_event_queue(uvc->vdev, &v4l2_event);
 		return USB_GADGET_DELAYED_STATUS;
 
 	default:
@@ -379,7 +379,7 @@ uvc_function_disable(struct usb_function *f)
 
 	memset(&v4l2_event, 0, sizeof(v4l2_event));
 	v4l2_event.type = UVC_EVENT_DISCONNECT;
-	v4l2_event_queue(&uvc->vdev, &v4l2_event);
+	v4l2_event_queue(uvc->vdev, &v4l2_event);
 
 	uvc->state = UVC_STATE_DISCONNECTED;
 
@@ -419,19 +419,30 @@ static int
 uvc_register_video(struct uvc_device *uvc)
 {
 	struct usb_composite_dev *cdev = uvc->func.config->cdev;
+	struct video_device *vdev = video_device_alloc();
+	int ret;
+
+	if (!vdev)
+		return -ENOMEM;
 
 	/* TODO reference counting. */
-	uvc->vdev.v4l2_dev = &uvc->v4l2_dev;
-	uvc->vdev.fops = &uvc_v4l2_fops;
-	uvc->vdev.ioctl_ops = &uvc_v4l2_ioctl_ops;
-	uvc->vdev.release = video_device_release_empty;
-	uvc->vdev.vfl_dir = VFL_DIR_TX;
-	uvc->vdev.lock = &uvc->video.mutex;
-	strlcpy(uvc->vdev.name, cdev->gadget->name, sizeof(uvc->vdev.name));
+	vdev->v4l2_dev = &uvc->v4l2_dev;
+	vdev->fops = &uvc_v4l2_fops;
+	vdev->ioctl_ops = &uvc_v4l2_ioctl_ops;
+	vdev->release = video_device_release;
+	vdev->vfl_dir = VFL_DIR_TX;
+	vdev->lock = &uvc->video.mutex;
+	strlcpy(vdev->name, cdev->gadget->name, sizeof(vdev->name));
 
-	video_set_drvdata(&uvc->vdev, uvc);
+	video_set_drvdata(vdev, uvc);
+	uvc->vdev = vdev;
 
-	return video_register_device(&uvc->vdev, VFL_TYPE_GRABBER, -1);
+	ret = video_register_device(vdev, VFL_TYPE_GRABBER, -1);
+	if (ret < 0) {
+		uvc->vdev = NULL;
+		video_device_release(vdev);
+	}
+	return ret;
 }
 
 #define UVC_COPY_DESCRIPTOR(mem, dst, desc) \
@@ -874,7 +885,7 @@ static void uvc_unbind(struct usb_configuration *c, struct usb_function *f)
 
 	INFO(cdev, "%s\n", __func__);
 
-	video_unregister_device(&uvc->vdev);
+	video_unregister_device(uvc->vdev);
 	v4l2_device_unregister(&uvc->v4l2_dev);
 
 	usb_ep_free_request(cdev->gadget->ep0, uvc->control_req);
