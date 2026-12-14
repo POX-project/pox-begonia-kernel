@@ -121,6 +121,8 @@ static void __mt_gpufreq_cal_sb_opp_index(void);
 
 #ifdef CONFIG_POX_OVERCLOCK
 #define POX_GPU_PLL_MAX_FREQ POSDIV_2_MAX_FREQ
+/* Factory table slot at 850 MHz, the fastest point the PLL accepts. */
+#define POX_GPU_OC_TOP_IDX 12
 #else
 #define POX_GPU_PLL_MAX_FREQ POSDIV_4_MAX_FREQ
 #endif
@@ -3074,41 +3076,6 @@ static void __mt_gpufreq_kick_pbm(int enable)
 	}
 }
 
-#ifdef CONFIG_POX_OVERCLOCK
-/*
- * The G90T overclock ladder, in the slots above its 806 MHz stock point
- * (0..14). Up to 900 MHz these are MediaTek's G95 voltages; above that they
- * are this kernel's own, ending at the rail limits (VGPU 0.95 V, VSRAM 1.05 V).
- */
-#define POX_GPU_STEPS 15
-static const struct g_opp_table_info pox_gpu_ladder[POX_GPU_STEPS] = {
-	GPUOP(1100000, 95000, 105000),
-	GPUOP(1075000, 95000, 105000),
-	GPUOP(1050000, 95000, 105000),
-	GPUOP(1025000, 94375, 104375),
-	GPUOP(1000000, 93750, 103750),
-	GPUOP(975000, 92500, 102500),
-	GPUOP(950000, 91250, 101250),
-	GPUOP(925000, 89375, 99375),
-	GPUOP(900000, 87500, 97500),
-	GPUOP(885000, 85625, 95625),
-	GPUOP(870000, 83750, 93750),
-	GPUOP(855000, 81875, 91875),
-	GPUOP(840000, 80625, 90625),
-	GPUOP(830000, 80000, 90000),
-	GPUOP(820000, 79375, 89375),
-};
-static unsigned int pox_gpu_factory_khz[POX_GPU_STEPS];
-
-/* GPU calibration is fed the factory frequencies, so stock points stay stock. */
-unsigned int mt_gpufreq_pox_factory_khz(unsigned int idx)
-{
-	if (idx < POX_GPU_STEPS && pox_gpu_factory_khz[idx])
-		return pox_gpu_factory_khz[idx];
-	return mt_gpufreq_get_freq_by_real_idx(idx);
-}
-#endif
-
 /*
  * (default) OPP table initialization
  */
@@ -3159,16 +3126,11 @@ static void __mt_gpufreq_setup_opp_table(
 	g_pox_stock_top_idx = g_segment_max_opp_idx;
 #ifdef CONFIG_POX_OVERCLOCK
 	/*
-	 * G90T stops at 806 MHz. Put the overclock ladder above it, and let a
-	 * limit the user lifts hold the stock clock.
+	 * G90T is sold at 806 MHz. Open the factory table up to its 850 MHz
+	 * point, and let a limit the user lifts hold the stock clock.
 	 */
 	if (g_segment_id == MT6785T_SEGMENT) {
-		for (i = 0; i < POX_GPU_STEPS; i++) {
-			pox_gpu_factory_khz[i] = g_opp_table[i].gpufreq_khz;
-			g_opp_table[i] = pox_gpu_ladder[i];
-			g_opp_table_default[i] = pox_gpu_ladder[i];
-		}
-		g_segment_max_opp_idx = 0;
+		g_segment_max_opp_idx = POX_GPU_OC_TOP_IDX;
 		g_limited_idx_array[IDX_POX_LIMITED] = g_pox_stock_top_idx;
 	}
 #endif
