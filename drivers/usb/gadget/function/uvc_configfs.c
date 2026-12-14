@@ -127,7 +127,19 @@ static struct configfs_attribute *uvcg_control_header_attrs[] = {
 	NULL,
 };
 
+static void uvcg_control_header_release(struct config_item *item)
+{
+	struct uvcg_control_header *h = to_uvcg_control_header(item);
+
+	kfree(h);
+}
+
+static struct configfs_item_operations uvcg_control_header_item_ops = {
+	.release	= uvcg_control_header_release,
+};
+
 static struct config_item_type uvcg_control_header_type = {
+	.ct_item_ops	= &uvcg_control_header_item_ops,
 	.ct_attrs	= uvcg_control_header_attrs,
 	.ct_owner	= THIS_MODULE,
 };
@@ -155,9 +167,7 @@ static struct config_item *uvcg_control_header_make(struct config_group *group,
 static void uvcg_control_header_drop(struct config_group *group,
 			      struct config_item *item)
 {
-	struct uvcg_control_header *h = to_uvcg_control_header(item);
-
-	kfree(h);
+	config_item_put(item);
 }
 
 /* control/header */
@@ -810,9 +820,15 @@ out:
 	mutex_unlock(su_mutex);
 }
 
+static void uvcg_streaming_header_release(struct config_item *item)
+{
+	kfree(to_uvcg_streaming_header(item));
+}
+
 static struct configfs_item_operations uvcg_streaming_header_item_ops = {
 	.allow_link		= uvcg_streaming_header_allow_link,
 	.drop_link		= uvcg_streaming_header_drop_link,
+	.release		= uvcg_streaming_header_release,
 };
 
 #define UVCG_STREAMING_HEADER_ATTR(cname, aname, conv)			\
@@ -891,9 +907,7 @@ static struct config_item
 static void uvcg_streaming_header_drop(struct config_group *group,
 			      struct config_item *item)
 {
-	struct uvcg_streaming_header *h = to_uvcg_streaming_header(item);
-
-	kfree(h);
+	config_item_put(item);
 }
 
 /* streaming/header */
@@ -1155,7 +1169,20 @@ static struct configfs_attribute *uvcg_frame_attrs[] = {
 	NULL,
 };
 
+static void uvcg_frame_release(struct config_item *item)
+{
+	struct uvcg_frame *h = to_uvcg_frame(item);
+
+	kfree(h->dw_frame_interval);
+	kfree(h);
+}
+
+static struct configfs_item_operations uvcg_frame_item_ops = {
+	.release	= uvcg_frame_release,
+};
+
 static struct config_item_type uvcg_frame_type = {
+	.ct_item_ops	= &uvcg_frame_item_ops,
 	.ct_attrs	= uvcg_frame_attrs,
 	.ct_owner	= THIS_MODULE,
 };
@@ -1207,7 +1234,6 @@ static struct config_item *uvcg_frame_make(struct config_group *group,
 
 static void uvcg_frame_drop(struct config_group *group, struct config_item *item)
 {
-	struct uvcg_frame *h = to_uvcg_frame(item);
 	struct uvcg_format *fmt;
 	struct f_uvc_opts *opts;
 	struct config_item *opts_item;
@@ -1218,7 +1244,7 @@ static void uvcg_frame_drop(struct config_group *group, struct config_item *item
 	mutex_lock(&opts->lock);
 	fmt = to_uvcg_format(&group->cg_item);
 	--fmt->num_frames;
-	kfree(h);
+	config_item_put(item);
 	mutex_unlock(&opts->lock);
 }
 
@@ -1424,7 +1450,19 @@ static struct configfs_attribute *uvcg_uncompressed_attrs[] = {
 	NULL,
 };
 
+static void uvcg_uncompressed_release(struct config_item *item)
+{
+	struct uvcg_uncompressed *h = to_uvcg_uncompressed(item);
+
+	kfree(h);
+}
+
+static struct configfs_item_operations uvcg_uncompressed_item_ops = {
+	.release	= uvcg_uncompressed_release,
+};
+
 static struct config_item_type uvcg_uncompressed_type = {
+	.ct_item_ops	= &uvcg_uncompressed_item_ops,
 	.ct_group_ops	= &uvcg_uncompressed_group_ops,
 	.ct_attrs	= uvcg_uncompressed_attrs,
 	.ct_owner	= THIS_MODULE,
@@ -1464,9 +1502,7 @@ static struct config_group *uvcg_uncompressed_make(struct config_group *group,
 static void uvcg_uncompressed_drop(struct config_group *group,
 			    struct config_item *item)
 {
-	struct uvcg_uncompressed *h = to_uvcg_uncompressed(item);
-
-	kfree(h);
+	config_item_put(item);
 }
 
 static struct configfs_group_operations uvcg_uncompressed_grp_ops = {
@@ -1624,7 +1660,19 @@ static struct configfs_attribute *uvcg_mjpeg_attrs[] = {
 	NULL,
 };
 
+static void uvcg_mjpeg_release(struct config_item *item)
+{
+	struct uvcg_mjpeg *h = to_uvcg_mjpeg(item);
+
+	kfree(h);
+}
+
+static struct configfs_item_operations uvcg_mjpeg_item_ops = {
+	.release	= uvcg_mjpeg_release,
+};
+
 static struct config_item_type uvcg_mjpeg_type = {
+	.ct_item_ops	= &uvcg_mjpeg_item_ops,
 	.ct_group_ops	= &uvcg_mjpeg_group_ops,
 	.ct_attrs	= uvcg_mjpeg_attrs,
 	.ct_owner	= THIS_MODULE,
@@ -1658,9 +1706,7 @@ static struct config_group *uvcg_mjpeg_make(struct config_group *group,
 static void uvcg_mjpeg_drop(struct config_group *group,
 			    struct config_item *item)
 {
-	struct uvcg_mjpeg *h = to_uvcg_mjpeg(item);
-
-	kfree(h);
+	config_item_put(item);
 }
 
 static struct configfs_group_operations uvcg_mjpeg_grp_ops = {
