@@ -3058,26 +3058,27 @@ static void __mt_gpufreq_kick_pbm(int enable)
 #ifdef CONFIG_POX_OVERCLOCK
 /*
  * The G90T overclock ladder, in the slots above its 806 MHz stock point
- * (0..14). Up to 900 MHz these are MediaTek's G95 voltages; above that they
- * are this kernel's own, ending at the rail limits (VGPU 0.95 V, VSRAM 1.05 V).
+ * (0..14). It stops at 850 MHz because the silicon drops any MFGPLL write
+ * whose output is above 852 MHz (measured on begonia), whatever the divider.
+ * The voltages are MediaTek's G95 ones for this range.
  */
 #define POX_GPU_STEPS 15
 static const struct g_opp_table_info pox_gpu_ladder[POX_GPU_STEPS] = {
-	GPUOP(1100000, 95000, 105000),
-	GPUOP(1075000, 95000, 105000),
-	GPUOP(1050000, 95000, 105000),
-	GPUOP(1025000, 94375, 104375),
-	GPUOP(1000000, 93750, 103750),
-	GPUOP(975000, 92500, 102500),
-	GPUOP(950000, 91250, 101250),
-	GPUOP(925000, 89375, 99375),
-	GPUOP(900000, 87500, 97500),
-	GPUOP(885000, 85625, 95625),
-	GPUOP(870000, 83750, 93750),
-	GPUOP(855000, 81875, 91875),
-	GPUOP(840000, 80625, 90625),
-	GPUOP(830000, 80000, 90000),
+	GPUOP(850000, 81875, 91875),
+	GPUOP(847000, 81875, 91875),
+	GPUOP(844000, 81875, 91875),
+	GPUOP(841000, 81875, 91875),
+	GPUOP(838000, 81875, 91875),
+	GPUOP(835000, 80625, 90625),
+	GPUOP(832000, 80625, 90625),
+	GPUOP(829000, 80625, 90625),
+	GPUOP(826000, 80625, 90625),
+	GPUOP(823000, 80625, 90625),
 	GPUOP(820000, 79375, 89375),
+	GPUOP(817000, 79375, 89375),
+	GPUOP(814000, 79375, 89375),
+	GPUOP(811000, 79375, 89375),
+	GPUOP(808000, 79375, 89375),
 };
 static unsigned int pox_gpu_factory_khz[POX_GPU_STEPS];
 
