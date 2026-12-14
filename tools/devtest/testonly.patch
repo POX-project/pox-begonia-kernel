@@ -6,7 +6,7 @@ index 58401acc7..f9472ac60 100644
  targets += lkdtm_rodata.o lkdtm_rodata_objcopy.o
  $(obj)/lkdtm_rodata_objcopy.o: $(obj)/lkdtm_rodata.o FORCE
  	$(call if_changed,objcopy)
-+obj-y += pox_deadman.o # TEST ONLY
++obj-y += pox_deadman.o pox_poke.o # TEST ONLY
 diff --git a/init/do_mounts.c b/init/do_mounts.c
 index 7cf4f6daf..9c18f259a 100755
 --- a/init/do_mounts.c
@@ -116,3 +116,71 @@ index 000000000..103af0684
 +	return 0;
 +}
 +core_initcall(deadman_init);
+diff --git a/drivers/misc/pox_poke.c b/drivers/misc/pox_poke.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/misc/pox_poke.c
+@@ -0,0 +1,63 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * TEST BUILDS ONLY: read, write and hop the clock PLLs, to find working
++ * overclock steps on a RAM-booted kernel.
++ *   echo "r <addr>" | "w <addr> <val>" | "hop <pll> <dds>" > cmd; cat cmd
++ */
++#include <linux/init.h>
++#include <linux/io.h>
++#include <linux/kernel.h>
++#include <linux/module.h>
++#include <linux/moduleparam.h>
++
++#define POKE_BASE 0x1000c000
++#define POKE_SIZE 0x1000
++
++int mt_dfs_general_pll(unsigned int pll_id, unsigned int target_dds);
++
++static void __iomem *poke_map;
++static unsigned int poke_addr;
++static int poke_ret;
++
++static int poke_set(const char *val, const struct kernel_param *kp)
++{
++	unsigned int a, b;
++
++	if (sscanf(val, "hop %u %x", &a, &b) == 2) {
++		poke_ret = mt_dfs_general_pll(a, b);
++		return 0;
++	}
++	if (!poke_map)
++		return -ENODEV;
++	if (sscanf(val, "w %x %x", &a, &b) == 2 ||
++	    sscanf(val, "r %x", &a) == 1) {
++		if (a < POKE_BASE || a >= POKE_BASE + POKE_SIZE || (a & 3))
++			return -EINVAL;
++		poke_addr = a;
++		if (val[0] == 'w')
++			writel(b, poke_map + (a - POKE_BASE));
++		return 0;
++	}
++	return -EINVAL;
++}
++
++static int poke_get(char *buf, const struct kernel_param *kp)
++{
++	if (!poke_map || !poke_addr)
++		return sprintf(buf, "hop=%d", poke_ret);
++	return sprintf(buf, "%08x=%08x hop=%d", poke_addr,
++		       readl(poke_map + (poke_addr - POKE_BASE)), poke_ret);
++}
++
++static const struct kernel_param_ops poke_ops = {
++	.set = poke_set,
++	.get = poke_get,
++};
++module_param_cb(cmd, &poke_ops, NULL, 0600);
++
++static int __init poke_init(void)
++{
++	poke_map = ioremap_nocache(POKE_BASE, POKE_SIZE);
++	return 0;
++}
++late_initcall(poke_init);
