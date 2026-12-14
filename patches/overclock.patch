@@ -1,6 +1,6 @@
-diff -ruN a/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_opp_pv_table.h b/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_opp_pv_table.h
---- a/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_opp_pv_table.h	2026-12-14 03:37:55.891514719 +0100
-+++ b/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_opp_pv_table.h	2026-12-14 03:37:55.893445532 +0100
+diff --git a/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_opp_pv_table.h b/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_opp_pv_table.h
+--- a/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_opp_pv_table.h
++++ b/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_opp_pv_table.h
 @@ -20,45 +20,41 @@
  static unsigned int FY_6785Tbl[NR_FREQ * NR_MT_CPU_DVFS][ARRAY_COL_SIZE] = {
  	/* Freq, Vproc, post_div, clk_div */
@@ -126,9 +126,9 @@ diff -ruN a/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpuf
  };
  
  static unsigned int FY_6783Tbl[NR_FREQ * NR_MT_CPU_DVFS][ARRAY_COL_SIZE] = {
-diff -ruN a/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_opp_table.h b/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_opp_table.h
---- a/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_opp_table.h	2026-12-14 03:37:55.891453297 +0100
-+++ b/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_opp_table.h	2026-12-14 03:37:55.893404849 +0100
+diff --git a/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_opp_table.h b/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_opp_table.h
+--- a/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_opp_table.h
++++ b/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_opp_table.h
 @@ -16,38 +16,38 @@
  
  /* 6785 */
@@ -477,9 +477,9 @@ diff -ruN a/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpuf
  	FP(2,	1),
  	FP(2,	1),
  	FP(2,	1),
-diff -ruN a/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_platform.h b/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_platform.h
---- a/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_platform.h	2026-12-14 03:37:55.891547597 +0100
-+++ b/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_platform.h	2026-12-14 03:37:55.893477846 +0100
+diff --git a/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_platform.h b/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_platform.h
+--- a/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_platform.h
++++ b/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_platform.h
 @@ -47,9 +47,9 @@
  #define NORMAL_DIFF_VRSAM_VPROC		10000
  #define MAX_DIFF_VSRAM_VPROC		22500
@@ -492,9 +492,9 @@ diff -ruN a/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpuf
  
  #define UP_SRATE	1000
  #define DOWN_SRATE	750
-diff -ruN a/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem.c b/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem.c
---- a/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem.c	2026-12-14 03:37:55.891786561 +0100
-+++ b/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem.c	2026-12-14 03:37:55.893734943 +0100
+diff --git a/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem.c b/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem.c
+--- a/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem.c
++++ b/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem.c
 @@ -1786,6 +1786,16 @@
  					ndet->name);
  			break;
@@ -512,9 +512,9 @@ diff -ruN a/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem.c b/drivers/m
  #if 0
  		eem_error("[%s].volt[%d]=0x%X, Ori[0x%x], pmic[%d]=0x%x(%d)\n",
  			det->name,
-diff -ruN a/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem_platform.c b/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem_platform.c
---- a/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem_platform.c	2026-12-14 03:37:55.891755623 +0100
-+++ b/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem_platform.c	2026-12-14 03:37:55.893704543 +0100
+diff --git a/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem_platform.c b/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem_platform.c
+--- a/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem_platform.c
++++ b/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem_platform.c
 @@ -222,7 +222,8 @@
  		curfreq = mt_cpufreq_get_freq_by_idx
  			(cpudvfsindex, i);
@@ -550,9 +550,9 @@ diff -ruN a/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem_platform.c b/
  		det->freq_tbl[i] = PERCENT(curfreq,
  					det->max_freq_khz);
  #endif
-diff -ruN a/drivers/misc/mediatek/base/power/include/upower_v2/mtk_unified_power_data_mt6785.h b/drivers/misc/mediatek/base/power/include/upower_v2/mtk_unified_power_data_mt6785.h
---- a/drivers/misc/mediatek/base/power/include/upower_v2/mtk_unified_power_data_mt6785.h	2026-12-14 03:37:55.891649086 +0100
-+++ b/drivers/misc/mediatek/base/power/include/upower_v2/mtk_unified_power_data_mt6785.h	2026-12-14 03:37:55.893598705 +0100
+diff --git a/drivers/misc/mediatek/base/power/include/upower_v2/mtk_unified_power_data_mt6785.h b/drivers/misc/mediatek/base/power/include/upower_v2/mtk_unified_power_data_mt6785.h
+--- a/drivers/misc/mediatek/base/power/include/upower_v2/mtk_unified_power_data_mt6785.h
++++ b/drivers/misc/mediatek/base/power/include/upower_v2/mtk_unified_power_data_mt6785.h
 @@ -39,20 +39,12 @@
  			.lkg_pwr = {39842, 39842, 39842, 39842, 39842, 39842} },
  		{.cap = 215, .volt = 70000, .dyn_pwr = 35094,
@@ -873,9 +873,9 @@ diff -ruN a/drivers/misc/mediatek/base/power/include/upower_v2/mtk_unified_power
  			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
  	},
  	.lkg_idx = DEFAULT_LKG_IDX,
-diff -ruN a/drivers/misc/mediatek/performance/Kconfig b/drivers/misc/mediatek/performance/Kconfig
---- a/drivers/misc/mediatek/performance/Kconfig	2026-12-14 03:37:55.891888006 +0100
-+++ b/drivers/misc/mediatek/performance/Kconfig	2026-12-14 03:37:55.893843152 +0100
+diff --git a/drivers/misc/mediatek/performance/Kconfig b/drivers/misc/mediatek/performance/Kconfig
+--- a/drivers/misc/mediatek/performance/Kconfig
++++ b/drivers/misc/mediatek/performance/Kconfig
 @@ -1,3 +1,10 @@
 +config POX_OVERCLOCK
 +	bool
