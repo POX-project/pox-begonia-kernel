@@ -120,45 +120,84 @@ diff --git a/drivers/misc/pox_poke.c b/drivers/misc/pox_poke.c
 new file mode 100644
 --- /dev/null
 +++ b/drivers/misc/pox_poke.c
-@@ -0,0 +1,63 @@
+@@ -0,0 +1,109 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
-+ * TEST BUILDS ONLY: read, write and hop the clock PLLs, to find working
-+ * overclock steps on a RAM-booted kernel.
-+ *   echo "r <addr>" | "w <addr> <val>" | "hop <pll> <dds>" > cmd; cat cmd
++ * TEST BUILDS ONLY: poke the clock PLLs and the DVFS firmware's shared memory,
++ * to find working overclock steps on a RAM-booted kernel.
++ *   echo "r <addr>" | "w <addr> <val>" | "hold <addr> <val> <us>" > cmd; cat cmd
++ * "hold" rewrites <addr> every <us> microseconds whenever it has changed and
++ * counts how often it had to; "hold 0 0 0" stops.
 + */
++#include <linux/hrtimer.h>
 +#include <linux/init.h>
 +#include <linux/io.h>
 +#include <linux/kernel.h>
 +#include <linux/module.h>
 +#include <linux/moduleparam.h>
 +
-+#define POKE_BASE 0x1000c000
-+#define POKE_SIZE 0x1000
++static const struct {
++	unsigned int base, size;
++} win[] = { { 0x1000c000, 0x1000 }, { 0x0011bc00, 0x1400 } };
 +
-+int mt_dfs_general_pll(unsigned int pll_id, unsigned int target_dds);
++static void __iomem *map[ARRAY_SIZE(win)];
++static unsigned int poke_addr, hold_val;
++static void __iomem *hold_reg;
++static unsigned long hold_fixes, hold_ticks;
++static struct hrtimer hold_timer;
++static ktime_t hold_period;
 +
-+static void __iomem *poke_map;
-+static unsigned int poke_addr;
-+static int poke_ret;
++static void __iomem *poke_ptr(unsigned int a)
++{
++	int i;
++
++	for (i = 0; i < ARRAY_SIZE(win); i++)
++		if (map[i] && !(a & 3) && a >= win[i].base &&
++		    a < win[i].base + win[i].size)
++			return map[i] + (a - win[i].base);
++	return NULL;
++}
++
++static enum hrtimer_restart hold_fire(struct hrtimer *t)
++{
++	/* The PLL reads back without its change bit (31). */
++	if ((readl(hold_reg) & 0x7fffffff) != (hold_val & 0x7fffffff)) {
++		writel(hold_val, hold_reg);
++		hold_fixes++;
++	}
++	hold_ticks++;
++	hrtimer_forward_now(t, hold_period);
++	return HRTIMER_RESTART;
++}
 +
 +static int poke_set(const char *val, const struct kernel_param *kp)
 +{
-+	unsigned int a, b;
++	unsigned int a, b = 0, us = 0;
++	void __iomem *p;
 +
-+	if (sscanf(val, "hop %u %x", &a, &b) == 2) {
-+		poke_ret = mt_dfs_general_pll(a, b);
++	if (sscanf(val, "hold %x %x %u", &a, &b, &us) == 3) {
++		hrtimer_cancel(&hold_timer);
++		if (!us)
++			return 0;
++		p = poke_ptr(a);
++		if (!p || us < 20)
++			return -EINVAL;
++		poke_addr = a;
++		hold_reg = p;
++		hold_val = b;
++		hold_fixes = 0;
++		hold_ticks = 0;
++		hold_period = ns_to_ktime(us * 1000ULL);
++		hrtimer_start(&hold_timer, hold_period, HRTIMER_MODE_REL);
 +		return 0;
 +	}
-+	if (!poke_map)
-+		return -ENODEV;
-+	if (sscanf(val, "w %x %x", &a, &b) == 2 ||
-+	    sscanf(val, "r %x", &a) == 1) {
-+		if (a < POKE_BASE || a >= POKE_BASE + POKE_SIZE || (a & 3))
++	if (sscanf(val, "w %x %x", &a, &b) == 2 || sscanf(val, "r %x", &a) == 1) {
++		p = poke_ptr(a);
++		if (!p)
 +			return -EINVAL;
 +		poke_addr = a;
 +		if (val[0] == 'w')
-+			writel(b, poke_map + (a - POKE_BASE));
++			writel(b, p);
 +		return 0;
 +	}
 +	return -EINVAL;
@@ -166,10 +205,12 @@ new file mode 100644
 +
 +static int poke_get(char *buf, const struct kernel_param *kp)
 +{
-+	if (!poke_map || !poke_addr)
-+		return sprintf(buf, "hop=%d", poke_ret);
-+	return sprintf(buf, "%08x=%08x hop=%d", poke_addr,
-+		       readl(poke_map + (poke_addr - POKE_BASE)), poke_ret);
++	void __iomem *p = poke_ptr(poke_addr);
++
++	if (!p)
++		return sprintf(buf, "idle");
++	return sprintf(buf, "%08x=%08x fixes=%lu ticks=%lu", poke_addr, readl(p),
++		       hold_fixes, hold_ticks);
 +}
 +
 +static const struct kernel_param_ops poke_ops = {
@@ -180,7 +221,12 @@ new file mode 100644
 +
 +static int __init poke_init(void)
 +{
-+	poke_map = ioremap_nocache(POKE_BASE, POKE_SIZE);
++	int i;
++
++	for (i = 0; i < ARRAY_SIZE(win); i++)
++		map[i] = ioremap_nocache(win[i].base, win[i].size);
++	hrtimer_init(&hold_timer, CLOCK_MONOTONIC, HRTIMER_MODE_REL);
++	hold_timer.function = hold_fire;
 +	return 0;
 +}
 +late_initcall(poke_init);
