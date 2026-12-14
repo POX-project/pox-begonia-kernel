@@ -227,6 +227,10 @@ typedef enum {
 	limitedOutput = 1,
 	fillOutput = 2
 } limitedOutput_directive;
+/* Compatibility aliases for newer LZ4 HC sources on 4.14 */
+#define MAX_DISTANCE LZ4_DISTANCE_MAX
+#define noLimit notLimited
+#define LZ4_wildCopy LZ4_wildCopy8
 typedef enum { clearedTable = 0, byPtr, byU32, byU16 } tableType_t;
 
 typedef enum {

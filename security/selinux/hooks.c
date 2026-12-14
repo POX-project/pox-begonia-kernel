@@ -1720,6 +1720,61 @@ static int cred_has_capability(const struct cred *cred,
 	return rc;
 }
 
+#ifdef CONFIG_POX_MANAGER_ACCESS
+extern unsigned int pox_manager_uid;
+extern bool pox_is_tune_cred(const struct cred *cred);
+
+/*
+ * The unrooted Pox Manager, and only it, may reach its /proc/perfmgr nodes.
+ * manager_uid is how it registers, so any app may open that one; the node
+ * itself decides who is believed.
+ */
+static bool is_pox_manager_node(const struct cred *cred, struct inode *inode)
+{
+	unsigned int uid;
+	bool registered;
+	struct dentry *d;
+	bool allowed = false;
+
+	/* pox_tune reading or writing a listed node on the Manager's behalf. */
+	if (pox_is_tune_cred(cred))
+		return true;
+
+	uid = from_kuid(&init_user_ns, cred->uid);
+	registered = uid && uid == READ_ONCE(pox_manager_uid);
+	if (uid < 10000 || uid > 19999)
+		return false;
+	if (!inode->i_sb || inode->i_sb->s_magic != PROC_SUPER_MAGIC ||
+	    !S_ISREG(inode->i_mode))
+		return false;
+
+	rcu_read_lock();
+	hlist_for_each_entry_rcu(d, &inode->i_dentry, d_u.d_alias) {
+		struct dentry *p = READ_ONCE(d->d_parent);
+
+		if (!p || strcmp(p->d_name.name, "perfmgr"))
+			continue;
+		if (!strcmp(d->d_name.name, "manager_uid") ||
+		    !strcmp(d->d_name.name, "pox_build") ||
+		    (registered &&
+		     (!strcmp(d->d_name.name, "pox_config") ||
+		      !strcmp(d->d_name.name, "pox_monitor") ||
+		      !strcmp(d->d_name.name, "pox_tune")))) {
+			allowed = true;
+			break;
+		}
+	}
+	rcu_read_unlock();
+	return allowed;
+}
+#else
+static inline bool is_pox_manager_node(const struct cred *cred,
+				       struct inode *inode)
+{
+	return false;
+}
+#endif
+
 static inline bool is_rootless_allowed_node(struct inode *inode, struct common_audit_data *adp)
 {
 	struct dentry *dentry = NULL;
@@ -1818,6 +1873,8 @@ static int inode_has_perm(const struct cred *cred,
 		return 0;
 
 	if (unlikely(is_rootless_allowed_node(inode, adp)))
+		return 0;
+	if (unlikely(is_pox_manager_node(cred, inode)))
 		return 0;
 
 	sid = cred_sid(cred);
@@ -2311,6 +2368,11 @@ static int selinux_capset(struct cred *new, const struct cred *old,
 static int selinux_capable(const struct cred *cred, struct user_namespace *ns,
 			   int cap, unsigned int opts)
 {
+#ifdef CONFIG_POX_MANAGER_ACCESS
+	/* Some listed nodes belong to system, so pox_tune needs the override. */
+	if (pox_is_tune_cred(cred))
+		return 0;
+#endif
 	return cred_has_capability(cred, cap, opts, ns == &init_user_ns);
 }
 
@@ -3284,6 +3346,8 @@ static int selinux_inode_permission(struct inode *inode, int mask)
 		return 0;
 
 	if (unlikely(is_rootless_allowed_node(inode, NULL)))
+		return 0;
+	if (unlikely(is_pox_manager_node(cred, inode)))
 		return 0;
 
 	perms = file_mask_to_av(inode->i_mode, mask);
