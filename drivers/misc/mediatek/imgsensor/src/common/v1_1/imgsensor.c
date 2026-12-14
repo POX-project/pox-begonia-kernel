@@ -52,6 +52,7 @@
 #include "imgsensor_oc.h"
 #endif
 #include "imgsensor.h"
+#include <linux/pox_sensors.h>
 
 #if defined(CONFIG_MTK_CAM_SECURE_I2C)
 #include "imgsensor_ca.h"
@@ -170,6 +171,9 @@ MINT32 imgsensor_sensor_open(struct IMGSENSOR_SENSOR *psensor)
 #endif
 
 	IMGSENSOR_FUNCTION_ENTRY();
+
+	if (pox_camera_blocked())
+		return -EACCES;
 
 	if (psensor_func && psensor_func->SensorOpen && psensor_inst) {
 
