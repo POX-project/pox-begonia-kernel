@@ -1512,12 +1512,26 @@ int _ioctl_wait_self_refresh_trigger(unsigned long arg)
 	/* reset status & wake-up threads which wait for repainting */
 	DISPMSG("[REPAINT] HWC waits for repaint\n");
 
-	/*  wait for repaint */
+	/*
+	 * wait for repaint
+	 *
+	 * This wait gets interrupted every time a system suspend attempt is
+	 * aborted, because the freezer's fake signal makes
+	 * wait_event_interruptible() return -ERESTARTSYS.  That value is
+	 * internal to the kernel and ioctl() is not restartable, so HWC used
+	 * to receive -512 and drop the repaint handshake.  If a repaint job
+	 * has already been queued, serve it anyway; otherwise return a normal
+	 * errno instead of leaking -ERESTARTSYS to userspace.
+	 */
 	ret = wait_event_interruptible(repaint_wq,
 			!list_empty(&repaint_job_queue));
 	if (ret < 0) {
-		DISP_PR_ERR("[REPAINT] wait_event unexpectedly, ret:%d\n", ret);
-		return ret;
+		if (list_empty(&repaint_job_queue)) {
+			DISP_PR_ERR("[REPAINT] wait interrupted, ret:%d\n", ret);
+			return -EINTR;
+		}
+		DISP_PR_ERR("[REPAINT] wait interrupted, job pending, ret:%d\n",
+				ret);
 	}
 
 	/* retrieve first repaint_job_t from queue */
