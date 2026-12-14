@@ -159,3 +159,9 @@ venv/
 # Variant patch sets
 !/patches/
 !/patches/**
+
+# Local non-kernel artifacts kept outside the tree
+artifacts/
+
+# test-only patch used by the devtest builds
+!tools/devtest/testonly.patch

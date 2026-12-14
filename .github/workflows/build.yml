@@ -14,13 +14,13 @@ on:
           - folkpatch
           - ksu
           - all
-      miui:
-        description: 'Add MIUI/HyperOS overlay (combinable with Codec2)'
+      overclock:
+        description: 'Include the CPU overclock option (off until switched on in the app)'
         required: false
-        default: false
+        default: true
         type: boolean
-      c2:
-        description: 'Add Codec2 media overlay (combinable with MIUI)'
+      debloat:
+        description: 'Add Sultan debloat + log-stripping patch set'
         required: false
         default: false
         type: boolean
@@ -29,6 +29,11 @@ on:
         required: false
         default: ''
         type: string
+      channel:
+        description: 'Build channel; Pox Manager badges all but release'
+        type: choice
+        options: [custom, alpha, beta, release]
+        default: custom
       release:
         description: 'Publish flashable zip(s) to GitHub Release'
         required: false
@@ -37,14 +42,30 @@ on:
       release_tag:
         description: 'Release tag to attach assets to'
         required: false
-        default: 'v2.0.0'
+        default: 'v3.0.0'
+        type: string
+      notify:
+        description: 'Send the zip to Telegram and Gofile'
+        required: false
+        default: true
+        type: boolean
+      devtest:
+        description: 'Test-only kernel: reboot dead-man, optionally leak checks. Never publish'
+        required: false
+        default: off
+        type: choice
+        options: ['off', deadman, leakcheck]
+      manager_cert:
+        description: 'Pox Manager certificate SHA-256 (default: repository variable)'
+        required: false
+        default: ''
         type: string
 
 permissions:
   contents: write
 
 concurrency:
-  group: build-${{ github.ref }}-${{ github.event.inputs.root || github.event.inputs.target || 'dispatch' }}-${{ github.event.inputs.miui || '0' }}-${{ github.event.inputs.c2 || '0' }}
+  group: build-${{ github.ref }}-${{ github.event.inputs.root || github.event.inputs.target || 'dispatch' }}-${{ github.event.inputs.debloat || '0' }}-${{ github.event.inputs.overclock || '0' }}-${{ github.event.inputs.devtest || 'off' }}
   cancel-in-progress: true
 
 jobs:
@@ -58,25 +79,37 @@ jobs:
         id: gen
         env:
           INPUT_ROOT: ${{ inputs.root }}
-          INPUT_MIUI: ${{ inputs.miui }}
-          INPUT_C2: ${{ inputs.c2 }}
+          INPUT_DEBLOAT: ${{ inputs.debloat }}
+          INPUT_OVERCLOCK: ${{ inputs.overclock }}
           INPUT_TARGET: ${{ inputs.target }}
         run: |
           python3 -c '
-          import json, os
+          import json, os, re
 
           target = os.environ.get("INPUT_TARGET", "").strip().lower()
           root = os.environ.get("INPUT_ROOT", "").strip().lower()
-          raw_miui = os.environ.get("INPUT_MIUI", "false").strip().lower()
-          raw_c2 = os.environ.get("INPUT_C2", "false").strip().lower()
+          raw_db = os.environ.get("INPUT_DEBLOAT", "false").strip().lower()
+          raw_oc = os.environ.get("INPUT_OVERCLOCK", "false").strip().lower()
 
-          miui = raw_miui in ("true", "1", "yes")
-          c2 = raw_c2 in ("true", "1", "yes")
+          db = raw_db in ("true", "1", "yes")
+          oc = raw_oc in ("true", "1", "yes")
 
           all_roots = ["vanilla", "apatch", "folkpatch", "ksu"]
 
-          if not root and target:
-              root = target
+          if target:
+              tokens = [t.strip() for t in re.split(r"[,\s]+", target) if t.strip()]
+              rem = []
+              for tok in tokens:
+                  if tok in ("debloat", "sultan"):
+                      db = True
+                  elif tok in ("overclock", "oc"):
+                      oc = True
+                  elif tok in ("c2", "codec2", "miui", "hyperos", "droidspaces", "ds"):
+                      pass  # built into the base
+                  else:
+                      rem.append(tok)
+              if rem and (not root or root == "vanilla"):
+                  root = rem[0]
 
           if not root:
               root = "vanilla"
@@ -84,23 +117,13 @@ jobs:
           if root in ("bakasu", "ksun", "ksu-next"):
               root = "ksu"
 
+          suffix = ("-debloat" if db else "") + ("-oc" if oc else "")
           if root == "all":
-              items = []
-              for r in all_roots:
-                  items.append({"root": r, "miui": False, "c2": False, "id": r})
-                  items.append({"root": r, "miui": True,  "c2": False, "id": f"{r}-miui"})
-                  items.append({"root": r, "miui": False, "c2": True,  "id": f"{r}-c2"})
-                  items.append({"root": r, "miui": True,  "c2": True,  "id": f"{r}-c2-miui"})
+              items = [{"root": r, "db": db, "oc": oc, "id": r + suffix} for r in all_roots]
           else:
               if root not in all_roots:
                   root = "vanilla"
-              parts = [root]
-              if c2:
-                  parts.append("c2")
-              if miui:
-                  parts.append("miui")
-              job_id = "-".join(parts)
-              items = [{"root": root, "miui": miui, "c2": c2, "id": job_id}]
+              items = [{"root": root, "db": db, "oc": oc, "id": root + suffix}]
 
           out = json.dumps(items)
           print(f"matrix={out}")
@@ -135,12 +158,12 @@ jobs:
         run: |
           set -euo pipefail
           ROOT="${{ matrix.root }}"
-          MIUI="${{ matrix.miui }}"
-          C2="${{ matrix.c2 }}"
+          DB="${{ matrix.db }}"
+          OC="${{ matrix.oc }}"
 
           VARIANT="$ROOT"
-          [[ "$MIUI" == "true" ]] && VARIANT="$VARIANT,miui"
-          [[ "$C2" == "true" ]] && VARIANT="$VARIANT,c2"
+          [[ "$DB" == "true" ]] && VARIANT="$VARIANT,debloat"
+          [[ "$OC" == "true" ]] && VARIANT="$VARIANT,overclock"
           LABEL="$VARIANT"
 
           KEY="$(printf '%s' "$LABEL" | tr -c 'A-Za-z0-9._-' '-' | sed 's/-\{2,\}/-/g; s/^-//; s/-$//')"
@@ -172,7 +195,25 @@ jobs:
             kerdevdep/anykernel
           key: kerdevdep-trb-clang-b0fa406b
 
+      - name: Apply test-only options
+        if: inputs.devtest == 'deadman' || inputs.devtest == 'leakcheck'
+        env:
+          DEVTEST: ${{ inputs.devtest }}
+        run: |
+          set -euo pipefail
+          git apply tools/devtest/testonly.patch
+          if [[ "$DEVTEST" == leakcheck ]]; then
+            for cfg in arch/arm64/configs/begonia_apatch_defconfig arch/arm64/configs/begonia_user_defconfig; do
+              printf '%s\n' CONFIG_DEBUG_FS=y CONFIG_DEBUG_KMEMLEAK=y CONFIG_DEBUG_KMEMLEAK_EARLY_LOG_SIZE=16000 \
+                CONFIG_SLUB_DEBUG=y CONFIG_SLUB_DEBUG_ON=y CONFIG_DEBUG_LIST=y CONFIG_DEBUG_ATOMIC_SLEEP=y >> "$cfg"
+            done
+          fi
+
       - name: Build kernel
+        env:
+          # Certificate the unrooted kernel trusts as Pox Manager (vanilla only).
+          POX_MANAGER_CERT_SHA256: ${{ inputs.manager_cert || vars.POX_MANAGER_CERT_SHA256 }}
+          POX_CHANNEL: ${{ inputs.channel }}
         run: |
           set -euo pipefail
           export CCACHE_DIR="${{ runner.temp }}/ccache"
@@ -216,12 +257,13 @@ jobs:
           path: |
             ${{ env.ZIP_PATH }}
             build/Image.gz-dtb
+            build/Pox-begonia-*.zip*
           if-no-files-found: error
           retention-days: 14
 
       - name: Upload flashable zip to Gofile
         id: gofile
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && inputs.notify != false
         continue-on-error: true
         env:
           GOFILE_TOKEN: ${{ secrets.GOFILE_TOKEN }}
@@ -250,7 +292,7 @@ jobs:
       # Required secrets: TELEGRAM_BOT_TOKEN and TELEGRAM_CHAT_ID
       # Optional secret:  TELEGRAM_MESSAGE_THREAD_ID (forum topic)
       - name: Notify Telegram
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && inputs.notify != false
         continue-on-error: true
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -370,7 +412,7 @@ jobs:
           fi
 
       - name: Notify Telegram (failure)
-        if: failure() && github.event_name != 'pull_request'
+        if: failure() && github.event_name != 'pull_request' && inputs.notify != false
         continue-on-error: true
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
@@ -395,13 +437,51 @@ jobs:
             --form-string "text=<b>❌ Pox Kernel build FAILED</b>"$'\n'"<b>Build #:</b> ${RUN_NUMBER}"$'\n'"<b>Commit:</b> <code>${COMMIT_HASH}</code>"$'\n'"<b>Run:</b> ${RUN_URL}"
 
       - name: Publish to GitHub Release
-        if: github.event.inputs.release == 'true' || startsWith(github.ref, 'refs/tags/v')
+        if: (github.event.inputs.release == 'true' || startsWith(github.ref, 'refs/tags/v')) && (inputs.devtest == '' || inputs.devtest == 'off')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          RELEASE_TAG="${{ github.event.inputs.release_tag || 'v2.0.0' }}"
+          RELEASE_TAG="${{ github.event.inputs.release_tag || 'v3.0.0' }}"
           if [[ "${{ github.event_name }}" == "push" && "${{ github.ref }}" == refs/tags/v* ]]; then
             RELEASE_TAG="${GITHUB_REF_NAME}"
           fi
-          gh release upload "$RELEASE_TAG" "$ZIP_PATH" build/Image.gz-dtb --clobber -R "$GITHUB_REPOSITORY"
+          # A release ships two zips. This publishes the unrooted one; the
+          # root-zip job combines and publishes the rest.
+          shopt -s nullglob
+          for asset in build/Pox-*-vanilla.zip{,.sha256}; do
+            gh release upload "$RELEASE_TAG" "$asset" --clobber -R "$GITHUB_REPOSITORY"
+          done
+
+  root-zip:
+    name: Root zip
+    needs: build
+    if: (github.event.inputs.release == 'true' || startsWith(github.ref, 'refs/tags/v')) && (inputs.devtest == '' || inputs.devtest == 'off')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Collect the built zips
+        uses: actions/download-artifact@v4
+        with:
+          path: built
+          merge-multiple: true
+
+      - name: Combine and publish the root zip
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          for flavor in apatch folkpatch ksu; do
+            if [[ ! -f "built/Pox-begonia-$flavor.zip" ]]; then
+              echo "::notice::No $flavor build in this run; the root zip needs all three."
+              exit 0
+            fi
+          done
+          tools/make-root-zip.sh built
+          RELEASE_TAG="${{ github.event.inputs.release_tag || 'v3.0.0' }}"
+          if [[ "${{ github.event_name }}" == "push" && "${{ github.ref }}" == refs/tags/v* ]]; then
+            RELEASE_TAG="${GITHUB_REF_NAME}"
+          fi
+          gh release upload "$RELEASE_TAG" built/Pox-begonia-root.zip{,.sha256} --clobber -R "$GITHUB_REPOSITORY"

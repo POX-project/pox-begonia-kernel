@@ -1,0 +1,118 @@
+diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
+index 58401acc7..f9472ac60 100644
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -82,3 +82,4 @@ OBJCOPYFLAGS_lkdtm_rodata_objcopy.o := \
+ targets += lkdtm_rodata.o lkdtm_rodata_objcopy.o
+ $(obj)/lkdtm_rodata_objcopy.o: $(obj)/lkdtm_rodata.o FORCE
+ 	$(call if_changed,objcopy)
++obj-y += pox_deadman.o # TEST ONLY
+diff --git a/init/do_mounts.c b/init/do_mounts.c
+index 7cf4f6daf..9c18f259a 100755
+--- a/init/do_mounts.c
++++ b/init/do_mounts.c
+@@ -417,6 +417,12 @@ void __init mount_block_root(char *name, int flags)
+ 		printk("DEBUG_BLOCK_EXT_DEVT is enabled, you need to specify "
+ 		       "explicit textual name for \"root=\" boot option.\n");
+ #endif
++		{ /* TEST ONLY */
++			const char *c = saved_command_line;
++			size_t i, n = strlen(c);
++			for (i = 0; i < n; i += 400)
++				pr_emerg("pox_test cmdline: %.400s\n", c + i);
++		}
+ 		panic("VFS: Unable to mount root fs on %s", b);
+ 	}
+ 	if (!(flags & SB_RDONLY)) {
+diff --git a/init/initramfs.c b/init/initramfs.c
+index 33fdbdc19..2f47d8e08 100644
+--- a/init/initramfs.c
++++ b/init/initramfs.c
+@@ -623,6 +623,10 @@ static int __init populate_rootfs(void)
+ {
+ 	char *err;
+ 
++	/* TEST ONLY: fastboot boot needs the built-in ramdisk even if asked to skip it */
++	pr_emerg("pox_test: skip_initramfs=%d initrd=%lx-%lx builtin=%lu\n",
++		 do_skip_initramfs, initrd_start, initrd_end, __initramfs_size);
++	do_skip_initramfs = 0;
+ 	if (do_skip_initramfs) {
+ 		if (initrd_start)
+ 			free_initrd();
+diff --git a/drivers/misc/pox_deadman.c b/drivers/misc/pox_deadman.c
+new file mode 100644
+index 000000000..103af0684
+--- /dev/null
++++ b/drivers/misc/pox_deadman.c
+@@ -0,0 +1,71 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * TEST BUILDS ONLY. Reset the phone unless userspace disarms the timer:
++ *   cmdline: pox_deadman.timeout=600
++ *   disarm:  echo 0 > /sys/module/pox_deadman/parameters/timeout
++ * Armed from a plain timer, so stuck workqueues or userspace cannot block it.
++ */
++#include <linux/init.h>
++#include <linux/jiffies.h>
++#include <linux/module.h>
++#include <linux/moduleparam.h>
++#include <linux/notifier.h>
++#include <linux/sched.h>
++#include <linux/reboot.h>
++#include <linux/timer.h>
++
++static unsigned int timeout = 600;
++static struct timer_list deadman;
++static bool ready;
++
++static void deadman_fire(unsigned long unused)
++{
++	pr_emerg("pox_deadman: not disarmed, resetting\n");
++	emergency_restart();
++}
++
++static int timeout_set(const char *val, const struct kernel_param *kp)
++{
++	int ret = param_set_uint(val, kp);
++
++	if (ret || !ready)
++		return ret;
++	if (timeout)
++		mod_timer(&deadman, jiffies + timeout * HZ);
++	else
++		del_timer_sync(&deadman);
++	pr_info("pox_deadman: timeout=%u\n", timeout);
++	return 0;
++}
++
++static const struct kernel_param_ops timeout_ops = {
++	.set = timeout_set,
++	.get = param_get_uint,
++};
++module_param_cb(timeout, &timeout_ops, &timeout, 0644);
++
++/* TEST ONLY: turn any reboot request into a panic so the bootloader saves the log */
++static int deadman_reboot(struct notifier_block *nb, unsigned long code, void *cmd)
++{
++	pr_emerg("pox_test: reboot code=%lu cmd=%s by %s(%d)\n", code,
++		 cmd ? (char *)cmd : "-", current->comm, current->pid);
++	panic("pox_test: reboot intercepted");
++	return NOTIFY_OK;
++}
++
++static struct notifier_block deadman_nb = {
++	.notifier_call = deadman_reboot,
++};
++
++static int __init deadman_init(void)
++{
++	register_reboot_notifier(&deadman_nb);
++	setup_timer(&deadman, deadman_fire, 0);
++	ready = true;
++	if (timeout) {
++		mod_timer(&deadman, jiffies + timeout * HZ);
++		pr_emerg("pox_deadman: armed, %u s\n", timeout);
++	}
++	return 0;
++}
++core_initcall(deadman_init);

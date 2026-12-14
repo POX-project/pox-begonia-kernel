@@ -1,0 +1,39 @@
+#!/sbin/sh
+# Pox root zip: one download, three root solutions. Picks one of the complete
+# installers in flavors/ and hands the flash over to it unchanged.
+OUTFD=$2
+ZIPFILE="$3"
+
+say() { echo "ui_print $1" > /proc/self/fd/$OUTFD; echo "ui_print" > /proc/self/fd/$OUTFD; }
+
+known() { case "$1" in apatch|folkpatch|ksu) return 0 ;; esac; return 1; }
+
+# Asked for by the app, named in the file, chosen last time, or running now.
+pick="$POX_ROOT"
+if ! known "$pick"; then
+    case "$(basename "$ZIPFILE")" in
+        *folkpatch*) pick=folkpatch ;;
+        *apatch*)    pick=apatch ;;
+        *ksu*|*bakasu*) pick=ksu ;;
+    esac
+fi
+known "$pick" || pick="$(cat /data/adb/pox_root 2>/dev/null)"
+known "$pick" || pick="$(sed -n 's/^variant=//p' /proc/perfmgr/pox_build 2>/dev/null)"
+known "$pick" || pick=ksu
+
+# The inner installer deletes its working directory, so it gets its own.
+if [ -n "$AKHOME" ]; then work="$AKHOME/../pox_root"; else work=/tmp/pox_root; fi
+rm -rf "$work" && mkdir -p "$work" || { say "! No room to unpack the installer."; exit 1; }
+inner="$work/pox-$pick.zip"
+
+unzip -p "$ZIPFILE" "flavors/$pick.zip" > "$inner" &&
+unzip -p "$inner" META-INF/com/google/android/update-binary > "$work/update-binary" &&
+[ -s "$work/update-binary" ] || { say "! This zip has no installer for $pick."; rm -rf "$work"; exit 1; }
+
+say " Root solution: $pick"
+if [ -n "$AKHOME" ]; then export AKHOME="$work/ak3"; fi
+sh "$work/update-binary" "$1" "$OUTFD" "$inner"
+rc=$?
+[ "$rc" = 0 ] && [ -d /data/adb ] && echo "$pick" > /data/adb/pox_root 2>/dev/null
+rm -rf "$work"
+exit $rc

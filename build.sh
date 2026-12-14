@@ -14,15 +14,22 @@ OUT_DIR="${OUT_DIR:-$BUILD_DIR/out}"
 KERDEVDEP="${KERDEVDEP:-$ROOT_DIR/kerdevdep}"
 PATCH_DIR="${PATCH_DIR:-$ROOT_DIR/patches}"
 
-# Media overlays are independent patch sets and may be requested together
-# (`VARIANT=ksu,miui,c2`). They are applied in this fixed order and reverted in
+# Optional feature sets are independent patch sets and may be requested together
+# (`VARIANT=ksu,debloat,overclock`). They are applied in this fixed order and reverted in
 # the reverse order, independent of the order the user listed them in.
-OVERLAY_ORDER="miui c2"
+OVERLAY_ORDER="debloat overclock"
 ACTION="${1:-all}"
 
 # Kernel Branding & Versioning (Fully customizable via environment or build script)
 KERNEL_NAME="${KERNEL_NAME:-Pox}"
-KERNEL_VERSION="${KERNEL_VERSION:-2.0}"
+KERNEL_VERSION="${KERNEL_VERSION:-3.0.0}"
+# release, beta, alpha or custom. Only a build that says release is one; Pox
+# Manager badges everything else.
+POX_CHANNEL="${POX_CHANNEL:-custom}"
+case "$POX_CHANNEL" in
+    release|beta|alpha|custom) ;;
+    *) echo "POX_CHANNEL must be release, beta, alpha or custom" >&2; exit 1 ;;
+esac
 DEVICE_NAME="${DEVICE_NAME:-Redmi Note 8 Pro}"
 DEVICE_CODENAME="${DEVICE_CODENAME:-begonia}"
 MAINTAINER="${MAINTAINER:-TXO R (Pox Project)}"
@@ -54,7 +61,7 @@ EXTRA_FLAGS="${EXTRA_FLAGS:-}"
 DATE="$(date +%Y%m%d-%H%M)"
 
 # Git Metadata: Branch & Commit ID
-GIT_BRANCH="${GIT_BRANCH:-${GITHUB_REF_NAME:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "onyx")}}"
+GIT_BRANCH="${GIT_BRANCH:-${GITHUB_REF_NAME:-$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "main")}}"
 GIT_BRANCH="${GIT_BRANCH#refs/heads/}"
 GIT_BRANCH="${GIT_BRANCH#refs/tags/}"
 COMMIT_HASH="${COMMIT_HASH:-$(git rev-parse --short=7 HEAD 2>/dev/null || echo "custom")}"
@@ -69,13 +76,14 @@ err()  { printf '\033[1;31m[-] %s\033[0m\n' "$*"; }
 # toolchain bootstrap so `./build.sh patches` can inspect the tree safely.
 if [[ "$ACTION" == "variants" || "$ACTION" == "list-variants" ||
       "$ACTION" == "patches" || "$ACTION" == "list-patches" ]]; then
-    log "Variant selection: VARIANT=<root>[,<overlay>] (e.g. VARIANT=ksu,c2)"
-    log "Root flavors: vanilla (none), apatch, folkpatch, ksu"
-    log "Overlays:     miui, c2 (combinable: VARIANT=ksu,miui,c2)"
+    log "Variant selection: VARIANT=<root>[,<feature>] (e.g. VARIANT=ksu,debloat)"
+    log "Root flavors: vanilla (Core Pox, unrooted), apatch, folkpatch, ksu"
+    log "Features:     debloat (sultan), overclock"
+    log "Built in:     c2, miui, droidspaces (accepted in VARIANT, no effect)"
     echo
     for patch in "$PATCH_DIR"/*.patch; do
         [[ -f "$patch" ]] || continue
-        printf '  %-8s %8s bytes  %s\n' \
+        printf '  %-12s %8s bytes  %s\n' \
             "$(basename "$patch" .patch)" \
             "$(stat -c%s "$patch" 2>/dev/null || wc -c < "$patch")" \
             "$(grep -c '^diff --git' "$patch") file(s)"
@@ -86,16 +94,14 @@ fi
 # ---------------------------------------------------------------------------
 # Variant selection
 # ---------------------------------------------------------------------------
-# The repository keeps one source branch (`onyx`). Root flavors (vanilla,
-# APatch, FolkPatch, KernelSU) and media overlays (MIUI/HyperOS, Codec2) are
+# The repository keeps one source branch (`main`). Root flavors (vanilla,
+# APatch, FolkPatch, KernelSU) and optional feature sets are
 # shipped as patch sets under patches/ and applied on top of that branch at
 # build time.
 #
-#   VARIANT=vanilla          stock build, no patches
+#   VARIANT=vanilla          Core Pox base, no optional patches
 #   VARIANT=ksu              BakaSU + NoMount + SuSFS
-#   VARIANT=ksu,c2           KSU root + Codec2 overlay
-#   VARIANT=apatch,miui      APatch root (auto-flashed) + MIUI overlay
-#   VARIANT=ksu,miui,c2      KSU root + MIUI and Codec2 overlays together
+#   VARIANT=ksu,debloat      KSU root + debloat
 #   VARIANT=folkpatch        FolkPatch root (same kernel, FolkPatch package)
 #
 # When VARIANT is unset the branch/tag name is used for backwards
@@ -106,15 +112,35 @@ VARIANT="$(echo "$VARIANT" | xargs)"
 
 if [[ -z "$VARIANT" ]]; then
     case "$GIT_BRANCH" in
-        main|granite|obsidian|memory-enhanced) VARIANT="$GIT_BRANCH" ;;
-        *ksun*|*ksu-next*|*ksu*|*apatch*|*folkpatch*|*miui*|*hyperos*|*c2*|*codec2*)
+        granite|obsidian|memory-enhanced) VARIANT="$GIT_BRANCH" ;;
+        *ksun*|*ksu-next*|*ksu*|*apatch*|*folkpatch*|*debloat*|*sultan*|*miui*|*hyperos*|*c2*|*codec2*)
             VARIANT="$GIT_BRANCH"
             ;;
-        *) VARIANT="onyx" ;;
+        *) VARIANT="vanilla" ;;
     esac
 fi
 
 # Map a variant token to the patch file that implements it.
+# SHA-256 of the certificate an APK is signed with.
+# Digests of this machine's Android debug certificates, one per line. HOME is
+# not always where the build tools keep theirs, so the account's home counts too.
+debug_cert_sha256() {
+    local home tool="${JAVA_HOME:+$JAVA_HOME/bin/}keytool"
+    command -v "$tool" >/dev/null || return 0
+    for home in "${HOME:-}" "$(getent passwd "$(id -u)" | cut -d: -f6)" "${XDG_CONFIG_HOME:-}" "${ANDROID_USER_HOME:-}/.."; do
+        [[ -f "$home/.android/debug.keystore" ]] || continue
+        "$tool" -exportcert -keystore "$home/.android/debug.keystore" -storepass android \
+            -alias androiddebugkey 2>/dev/null | sha256sum | cut -c1-64
+    done | sort -u
+}
+
+apk_cert_sha256() {
+    local signer
+    signer="$(command -v apksigner || ls "${ANDROID_HOME:-/nonexistent}"/build-tools/*/apksigner 2>/dev/null | tail -n1)"
+    [[ -x "$signer" ]] || err "apksigner not found; set POX_MANAGER_CERT_SHA256 instead"
+    "$signer" verify --print-certs "$1" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | head -n1
+}
+
 variant_patch_name() {
     case "$1" in
         onyx|vanilla|stock|none|default|"") printf '' ;;
@@ -124,8 +150,13 @@ variant_patch_name() {
         # its own root packaging profile. It does not stack on apatch.patch.
         *folkpatch*)                   printf 'folkpatch' ;;
         *apatch*)                      printf 'apatch' ;;
-        *miui*|*hyperos*)              printf 'miui' ;;
-        *c2*|*codec2*)                 printf 'c2' ;;
+        *miui*|*hyperos*)              printf '' ;;  # built into the base
+        *c2*|*codec2*)                 printf '' ;;  # built into the base
+        # Sultan debloat + log stripping: optional patch set and debloat.config fragment.
+        *debloat*|*sultan*)            printf 'debloat' ;;
+        # Performance patch set: Optional CPU overclock operating points.
+        *overclock*|oc)                printf 'overclock' ;;
+        *droidspaces*|ds)              printf '' ;;  # built into the base
         *) printf '%s' "$1" ;;
     esac
 }
@@ -161,12 +192,12 @@ apply_variant_patches() {
             [[ "$seen" == *" $name "* ]] && continue
             seen="$seen$name "
             case "$name" in
-                miui|c2) ;;   # overlays are appended in canonical order below
+                debloat|overclock) ;;   # ordered sets are appended in canonical order below
                 *)       roots+=("$name") ;;
             esac
         done
     done
-    # Overlays compose: `VARIANT=ksu,miui,c2` applies both patch sets. They are
+    # Feature sets compose: `VARIANT=ksu,debloat,overclock` applies all three. They are
     # always applied in OVERLAY_ORDER so any token order builds the same tree
     # and `unvariant` can reverse them deterministically.
     requested=("${roots[@]}")
@@ -192,7 +223,7 @@ apply_variant_patches() {
         done
         if (( ! wanted )); then
             err "Patch set '$name' is still applied from a previous build."
-            err "Run './build.sh unvariant' to restore the clean onyx tree, then retry."
+            err "Run './build.sh unvariant' to restore the clean main tree, then retry."
             exit 1
         fi
     done
@@ -273,7 +304,7 @@ apply_variant_patches() {
     export APPLIED_PATCHES VARIANT_PATCHED
 }
 
-# Restore the clean onyx tree: reverse every applied patch set (overlays were
+# Restore the clean main tree: reverse every applied patch set (overlays were
 # applied last), then drop the KernelSU checkout added by the ksu patch.
 unapply_variant_patches() {
     local roots=() overlays=() f name i o
@@ -282,7 +313,7 @@ unapply_variant_patches() {
         if git apply --reverse --check "$f" >/dev/null 2>&1; then
             name="$(basename "$f" .patch)"
             case "$name" in
-                miui|c2) ;;   # collected in OVERLAY_ORDER below
+                debloat|overclock) ;;   # collected in OVERLAY_ORDER below
                 *)       roots+=("$f") ;;
             esac
         fi
@@ -320,7 +351,7 @@ unapply_variant_patches() {
     done
 
     rm -rf "$ROOT_DIR/KernelSU" "$ROOT_DIR/.git/modules/KernelSU"
-    log "Working tree restored to the clean onyx state."
+    log "Working tree restored to the clean main state."
 }
 
 # `./build.sh unvariant` is a maintenance action: it only touches the working
@@ -364,8 +395,8 @@ resolve_variant() {
     local root="" root_desc="" defconfig="begonia_user_defconfig"
     local extra_desc=""
 
-    # Root flavor. Order matters: `folkpatch` is matched before `apatch` and
-    # `sultan` before the generic APatch pattern so the right label wins.
+    # Root flavor. Order matters: `folkpatch` is matched before `apatch` so
+    # the right label wins.
     case "$branch" in
         *folkpatch*)                  root="FolkPatch"; root_desc="FolkPatch";            defconfig="begonia_apatch_defconfig" ;;
         *apatch*)                     root="APatch";   root_desc="APatch";                  defconfig="begonia_apatch_defconfig" ;;
@@ -373,17 +404,23 @@ resolve_variant() {
         *kaeru*)                      root="Kaeru";    root_desc="Kaeru Bootloader";            defconfig="begonia_user_defconfig" ;;
     esac
 
-    # Orthogonal media overlays.
-    if [[ "$branch" == *miui* || "$branch" == *hyperos* ]]; then
-        extra_desc="${extra_desc:+$extra_desc + }MIUI/HyperOS"
-    fi
-    if [[ "$branch" == *c2* || "$branch" == *codec2* ]]; then
-        extra_desc="${extra_desc:+$extra_desc + }Codec2 Media"
-    fi
+    # Orthogonal media overlays and feature sets.
+    for token in $branch; do
+        case "$token" in
+            *debloat*|*sultan*) extra_desc="${extra_desc:+$extra_desc + }Sultan Debloat" ;;
+            *overclock*|oc)   extra_desc="${extra_desc:+$extra_desc + }Overclock" ;;
+        esac
+    done
 
     DEFAULT_DEFCONFIG="$defconfig"
 
-    if [[ "$branch" == main || "$branch" == *granite* ]]; then
+    if [[ "$branch" == vanilla ]]; then
+        VERSION_NAME="Vanilla-Core"
+        BRANCH_DESC="Core Pox (unrooted)"
+        return
+    fi
+
+    if [[ "$branch" == *granite* ]]; then
         VERSION_NAME="Granite"
         BRANCH_DESC="Rock-Solid Stability Edition"
         DEFAULT_DEFCONFIG="begonia_user_defconfig"
@@ -392,16 +429,20 @@ resolve_variant() {
 
     if [[ "$branch" == *obsidian* || "$branch" == *memory-enhanced* ]]; then
         VERSION_NAME="Obsidian"
-        BRANCH_DESC="iOS-Style Compressed Memory Edition"
+        BRANCH_DESC="Adaptive Compressed Memory Edition"
         DEFAULT_DEFCONFIG="begonia_user_defconfig"
         return
     fi
 
     local edition="Onyx"
-    [[ "$branch" == *c2* || "$branch" == *codec2* ]] && edition="${edition}-C2"
-    [[ "$branch" == *miui* || "$branch" == *hyperos* ]] && edition="${edition}-MIUI"
+    for token in $branch; do
+        case "$token" in
+            *debloat*|*sultan*) [[ "$edition" == *-Debloat ]] || edition="${edition}-Debloat" ;;
+            *overclock*|oc)    [[ "$edition" == *-OC ]]      || edition="${edition}-OC" ;;
+        esac
+    done
 
-    BRANCH_DESC="Zero Frame-Drop Gaming"
+    BRANCH_DESC="Pox tuning"
     [[ -n "$extra_desc" ]] && BRANCH_DESC="$BRANCH_DESC & $extra_desc"
 
     if [[ -n "$root" ]]; then
@@ -455,8 +496,8 @@ kernel_variant_tag() {
     esac
     for token in $VARIANT; do
         case "$token" in
-            *miui*|*hyperos*) [[ "$tag" == *-MIUI ]] || tag="$tag-MIUI" ;;
-            *c2*|*codec2*)    [[ "$tag" == *-C2 ]]   || tag="$tag-C2" ;;
+            *debloat*|*sultan*) [[ "$tag" == *-Debloat ]] || tag="$tag-Debloat" ;;
+            *overclock*|oc)     [[ "$tag" == *-OC ]]      || tag="$tag-OC" ;;
         esac
     done
     printf '%s' "$tag"
@@ -467,7 +508,8 @@ kernel_variant_tag() {
 if [[ -n "${LOCALVERSION:-}" ]]; then
     CUSTOM_LOCALVERSION="$LOCALVERSION"
 else
-    CUSTOM_LOCALVERSION="-Pox"
+    CUSTOM_LOCALVERSION="-Pox-v${KERNEL_VERSION}"
+    [[ "$POX_CHANNEL" == "release" ]] || CUSTOM_LOCALVERSION+="-$POX_CHANNEL"
 fi
 EXTENDED_LOCALVERSION="${EXTENDED_LOCALVERSION:-$CUSTOM_LOCALVERSION}"
 LINUX_VERSION="4.14.$(grep -m1 '^SUBLEVEL =' "$ROOT_DIR/Makefile" | awk '{print $3}')"
@@ -528,6 +570,7 @@ AK3_DIR="$KERDEVDEP/anykernel"
 
 export KBUILD_BUILD_USER="${KBUILD_BUILD_USER:-Pox}"
 export KBUILD_BUILD_HOST="${KBUILD_BUILD_HOST:-Poxproject}"
+DEFAULT_HOSTNAME="${DEFAULT_HOSTNAME:-${USER:-$(id -un 2>/dev/null || echo Pox)}}"
 
 clean_build() {
     log "Cleaning build outputs in $OUT_DIR ..."
@@ -544,6 +587,18 @@ distclean_build() {
 merge_config_fragments() {
     [[ -f "$OUT_DIR/.config" ]] || return 0
 
+    # Core features shared by every variant.
+    log "Merging Pox core config fragment..."
+    sh "$ROOT_DIR/scripts/kconfig/merge_config.sh" -m -O "$OUT_DIR" \
+        "$OUT_DIR/.config" "$ROOT_DIR/arch/arm64/configs/pox_core.config" >/dev/null
+
+    # Sultan debloat: log-stripping and diagnostic trim fragment, when applied.
+    if [[ -f "$ROOT_DIR/arch/arm64/configs/debloat.config" ]]; then
+        log "Merging Sultan debloat config fragment..."
+        sh "$ROOT_DIR/scripts/kconfig/merge_config.sh" -m -O "$OUT_DIR" \
+            "$OUT_DIR/.config" "$ROOT_DIR/arch/arm64/configs/debloat.config" >/dev/null
+    fi
+
     # Droidspaces-OSS: container support fragment, when the tree ships one.
     if [[ -f "$ROOT_DIR/arch/arm64/configs/droidspaces.config" ]]; then
         log "Merging Droidspaces config fragment..."
@@ -551,41 +606,86 @@ merge_config_fragments() {
             "$OUT_DIR/.config" "$ROOT_DIR/arch/arm64/configs/droidspaces.config" >/dev/null
     fi
 
-    # MIUI/HyperOS overlay: the variant patch adds this fragment; merge it into
-    # whichever root defconfig was selected (user/bakasu/apatch).
-    if [[ -f "$ROOT_DIR/arch/arm64/configs/miui.config" ]] && \
-       [[ "$VERSION_NAME" == *MIUI* || "$VARIANT" == *miui* || "$VARIANT" == *hyperos* ]]; then
+    # MIUI/HyperOS compatibility: part of every build, so root defconfigs get it too.
+    if [[ -f "$ROOT_DIR/arch/arm64/configs/miui.config" ]]; then
         log "Merging MIUI/HyperOS config fragment..."
         sh "$ROOT_DIR/scripts/kconfig/merge_config.sh" -m -O "$OUT_DIR" \
             "$OUT_DIR/.config" "$ROOT_DIR/arch/arm64/configs/miui.config" >/dev/null
     fi
 }
 
+apply_build_identity() {
+    local cfg="$OUT_DIR/.config"
+    [[ -f "$cfg" ]] || return 0
+
+    ./scripts/config --file "$cfg" \
+        --disable FORTIFY_SOURCE \
+        --disable MTK_CHARGER_UNLIMITED
+    ./scripts/config --file "$cfg" --set-str POX_VARIANT "${ROOT_FLAVOR:-vanilla}"
+    ./scripts/config --file "$cfg" --set-str POX_VERSION "$KERNEL_VERSION"
+    ./scripts/config --file "$cfg" --set-str POX_CHANNEL "$POX_CHANNEL"
+
+    # Unrooted builds boot in Extreme and let Pox Manager change that without
+    # root. Root builds force nothing; the Manager sets things through su.
+    if [[ "${ROOT_FLAVOR:-vanilla}" == "vanilla" ]]; then
+        ./scripts/config --file "$cfg" --enable POX_BOOT_EXTREME --enable POX_MANAGER_ACCESS
+        # Unrooted control is only for a Manager signed with one of these
+        # certificates. An APK given as POX_MANAGER_APK is read for its digest.
+        local certs="${POX_MANAGER_CERT_SHA256:-}"
+        if [[ -z "$certs" && -n "${POX_MANAGER_APK:-}" ]]; then
+            certs="$(apk_cert_sha256 "$POX_MANAGER_APK")"
+        fi
+        certs="${certs,,}"
+        if [[ -z "$certs" ]]; then
+            log "WARNING: no Manager certificate given; no app gets unrooted control"
+        elif [[ ! "$certs" =~ ^[0-9a-f]{64}(,[0-9a-f]{64})*$ ]]; then
+            err "POX_MANAGER_CERT_SHA256 must be 64-digit SHA-256 digests, comma separated"
+        fi
+        # A debug key signs apps adb can step into (run-as), which would
+        # hand any computer the Manager's rights. No release trusts one.
+        local debug_cert
+        for debug_cert in $(debug_cert_sha256); do
+            if [[ "$POX_CHANNEL" == "release" && "$certs" == *"$debug_cert"* ]]; then
+                err "a release cannot trust the Android debug certificate; sign the Manager with a release key, or build with POX_CHANNEL=beta"
+            fi
+        done
+        ./scripts/config --file "$cfg" --set-str POX_MANAGER_CERT_SHA256 "$certs"
+    else
+        ./scripts/config --file "$cfg" --disable POX_BOOT_EXTREME --disable POX_MANAGER_ACCESS
+    fi
+
+    # Apply the branded LOCALVERSION (4.14.357-Pox-<variant>) and dynamic DEFAULT_HOSTNAME
+    log "Setting CONFIG_LOCALVERSION=\"$CUSTOM_LOCALVERSION\" and CONFIG_DEFAULT_HOSTNAME=\"$DEFAULT_HOSTNAME\" in .config"
+    ./scripts/config --file "$cfg" --set-str LOCALVERSION "$CUSTOM_LOCALVERSION"
+    ./scripts/config --file "$cfg" --set-str DEFAULT_HOSTNAME "$DEFAULT_HOSTNAME"
+}
+
 prepare_config() {
     merge_config_fragments
-    local test_src="$BUILD_DIR/.tc-test.c"
-    mkdir -p "$BUILD_DIR"
-    printf 'int x;\n' > "$test_src"
 
     if [[ "${KEEP_CUSTOM_FLAGS:-0}" == "1" ]]; then
         log "KEEP_CUSTOM_FLAGS=1 - keeping custom -mllvm flags"
+    else
+        local test_src="$BUILD_DIR/.tc-test.c"
+        mkdir -p "$BUILD_DIR"
+        printf 'int x;\n' > "$test_src"
+
+        if ! "$KERDEVDEP/clang/bin/clang" --target=aarch64-linux-gnu \
+            -mllvm -polly -mllvm -polly-postopts=1 -mllvm -polly-ast-use-context \
+            -mllvm -polly-vectorizer=stripmine \
+            -mllvm -polly-invariant-load-hoisting -c "$test_src" -o /dev/null 2>/dev/null; then
+            log "Toolchain lacks patched LLVM Polly - disabling CONFIG_LLVM_POLLY"
+            ./scripts/config --file "$OUT_DIR/.config" --disable LLVM_POLLY
+        fi
+
+        if ! "$KERDEVDEP/clang/bin/clang" --target=aarch64-linux-gnu \
+            -mllvm -unroll-threshold=1000 -mllvm -inline-threshold=1500 \
+            -c "$test_src" -o /dev/null 2>/dev/null; then
+            log "Toolchain rejects -mllvm thresholds - disabling CONFIG_INLINE_OPTIMIZATION"
+            ./scripts/config --file "$OUT_DIR/.config" --disable INLINE_OPTIMIZATION
+        fi
+
         rm -f "$test_src"
-        return
-    fi
-
-    if ! "$KERDEVDEP/clang/bin/clang" --target=aarch64-linux-gnu \
-        -mllvm -polly -mllvm -polly-postopts=1 -mllvm -polly-ast-use-context \
-        -mllvm -polly-vectorizer=stripmine \
-        -mllvm -polly-invariant-load-hoisting -c "$test_src" -o /dev/null 2>/dev/null; then
-        log "Toolchain lacks patched LLVM Polly - disabling CONFIG_LLVM_POLLY"
-        ./scripts/config --file "$OUT_DIR/.config" --disable LLVM_POLLY
-    fi
-
-    if ! "$KERDEVDEP/clang/bin/clang" --target=aarch64-linux-gnu \
-        -mllvm -unroll-threshold=1000 -mllvm -inline-threshold=1500 \
-        -c "$test_src" -o /dev/null 2>/dev/null; then
-        log "Toolchain rejects -mllvm thresholds - disabling CONFIG_INLINE_OPTIMIZATION"
-        ./scripts/config --file "$OUT_DIR/.config" --disable INLINE_OPTIMIZATION
     fi
 
     # Clang 18 emits an out-of-line `strlcpy.inline` clone shared by init and
@@ -595,41 +695,49 @@ prepare_config() {
     # failing the vmlinux link for every variant.
     ./scripts/config --file "$OUT_DIR/.config" --enable SECTION_MISMATCH_WARN_ONLY
 
-    # Apply Sultan debloat architecture universally across all targets
-    log "Applying Sultan debloat and zero-logging jitter configuration"
-    ./scripts/config --file "$OUT_DIR/.config" \
-        --enable SULTAN_DEBLOAT \
-        --enable SULTAN_NO_LOGS \
-        --set-val CONSOLE_LOGLEVEL_DEFAULT 1 \
-        --set-val MESSAGE_LOGLEVEL_DEFAULT 1 \
-        --disable SCHED_DEBUG \
-        --disable TOUCHSCREEN_NVT_DEBUG_FS \
-        --disable KTRACE
-
-    # Apply the branded LOCALVERSION (4.14.357-Pox-<variant>)
-    log "Setting CONFIG_LOCALVERSION=\"$CUSTOM_LOCALVERSION\" in .config"
-    ./scripts/config --file "$OUT_DIR/.config" --set-str LOCALVERSION "$CUSTOM_LOCALVERSION"
+    apply_build_identity
 
     # shellcheck disable=SC2086
     make O="$OUT_DIR" ARCH="$ARCH" CC="$CC" \
         CLANG_TRIPLE="$CLANG_TRIPLE" CROSS_COMPILE="$CROSS_COMPILE" \
         $EXTRA_FLAGS olddefconfig
-    rm -f "$test_src"
 }
 
 run_menuconfig() {
+    local config_key
+    config_key="$(config_signature)"
     mkdir -p "$OUT_DIR"
-    if [[ ! -f "$OUT_DIR/.config" ]]; then
+    if [[ ! -f "$OUT_DIR/.config" ||
+          "$(cat "$OUT_DIR/.pox-config-signature" 2>/dev/null || true)" != "$config_key" ]]; then
         log "Generating defconfig ($DEFCONFIG) ..."
         # shellcheck disable=SC2086
         make O="$OUT_DIR" ARCH="$ARCH" CC="$CC" \
             CLANG_TRIPLE="$CLANG_TRIPLE" CROSS_COMPILE="$CROSS_COMPILE" \
             $EXTRA_FLAGS "$DEFCONFIG"
         prepare_config
+        printf '%s\n' "$config_key" > "$OUT_DIR/.pox-config-signature"
     fi
     make O="$OUT_DIR" ARCH="$ARCH" CC="$CC" \
         CLANG_TRIPLE="$CLANG_TRIPLE" CROSS_COMPILE="$CROSS_COMPILE" \
         menuconfig
+}
+
+config_signature() {
+    local patch
+    {
+        printf '%s\n' "$ROOT_FLAVOR" "$APPLIED_PATCHES" "$DEFCONFIG"
+        sha256sum "$ROOT_DIR/arch/arm64/configs/pox_core.config"
+        sha256sum "$ROOT_DIR/arch/arm64/configs/$DEFCONFIG"
+        for patch in $APPLIED_PATCHES; do
+            [[ "$patch" == none ]] && continue
+            sha256sum "$PATCH_DIR/$patch.patch"
+        done
+    } | sha256sum | cut -d ' ' -f 1
+}
+
+image_manifest() {
+    printf '%s\n' "$(git -C "$ROOT_DIR" rev-parse HEAD)" "$(config_signature)"
+    sha256sum "$OUT_DIR/.config" "$1"
 }
 
 build_kernel() {
@@ -661,24 +769,20 @@ build_kernel() {
     mkdir -p "$OUT_DIR" "$BUILD_DIR"
     cd "$ROOT_DIR"
 
-    if [[ ! -f "$OUT_DIR/.config" ]]; then
+    local config_key
+    config_key="$(config_signature)"
+    if [[ ! -f "$OUT_DIR/.config" ||
+          "$(cat "$OUT_DIR/.pox-config-signature" 2>/dev/null || true)" != "$config_key" ]]; then
         log "Configuring with $DEFCONFIG ..."
         # shellcheck disable=SC2086
         make O="$OUT_DIR" ARCH="$ARCH" CC="$bcc" \
             CLANG_TRIPLE="$CLANG_TRIPLE" CROSS_COMPILE="$CROSS_COMPILE" \
             $EXTRA_FLAGS "$DEFCONFIG"
         prepare_config
+        printf '%s\n' "$config_key" > "$OUT_DIR/.pox-config-signature"
     else
         log "Reusing existing .config in $OUT_DIR"
-        ./scripts/config --file "$OUT_DIR/.config" --set-str LOCALVERSION "$CUSTOM_LOCALVERSION"
-        ./scripts/config --file "$OUT_DIR/.config" \
-            --enable SULTAN_DEBLOAT \
-            --enable SULTAN_NO_LOGS \
-            --set-val CONSOLE_LOGLEVEL_DEFAULT 1 \
-            --set-val MESSAGE_LOGLEVEL_DEFAULT 1 \
-            --disable SCHED_DEBUG \
-            --disable TOUCHSCREEN_NVT_DEBUG_FS \
-            --disable KTRACE
+        apply_build_identity
         # shellcheck disable=SC2086
         make O="$OUT_DIR" ARCH="$ARCH" CC="$bcc" \
             CLANG_TRIPLE="$CLANG_TRIPLE" CROSS_COMPILE="$CROSS_COMPILE" \
@@ -708,6 +812,14 @@ build_kernel() {
         done
     fi
 
+    # KernelSU's preinit helper includes the exported headers, and nothing makes
+    # it wait for them: on a clean tree it loses that race.
+    if [[ "$ROOT_FLAVOR" == "ksu" ]]; then
+        make O="$OUT_DIR" ARCH="$ARCH" CC="$bcc" \
+            CLANG_TRIPLE="$CLANG_TRIPLE" CROSS_COMPILE="$CROSS_COMPILE" \
+            $EXTRA_FLAGS -j"$JOBS" headers_install
+    fi
+
     log "Starting kernel compilation (nice priority, jobs: $JOBS)..."
     # shellcheck disable=SC2086
     nice -n 10 make O="$OUT_DIR" ARCH="$ARCH" CC="$bcc" \
@@ -721,6 +833,8 @@ build_kernel() {
     fi
 
     cp -f "$image" "$BUILD_DIR/Image.gz-dtb"
+    image_manifest "$BUILD_DIR/Image.gz-dtb" > "$BUILD_DIR/.pox-image-manifest.tmp"
+    mv -f "$BUILD_DIR/.pox-image-manifest.tmp" "$BUILD_DIR/.pox-image-manifest"
     log "Kernel image saved to: $BUILD_DIR/Image.gz-dtb"
 }
 
@@ -738,6 +852,7 @@ root_package_spec() {
     ROOT_ASSET=""
     ROOT_REPO=""
     ROOT_PINNED_ZIP=""
+    ROOT_APK_URL=""
 
     local profile="$ROOT_DIR/root/${ROOT_FLAVOR:-vanilla}.env"
     if [[ -f "$profile" ]]; then
@@ -831,13 +946,10 @@ package_zip() {
     fi
 
     local image="$BUILD_DIR/Image.gz-dtb"
-    if [[ ! -f "$image" ]]; then
-        if [[ -f "$OUT_DIR/arch/arm64/boot/Image.gz-dtb" ]]; then
-            cp -f "$OUT_DIR/arch/arm64/boot/Image.gz-dtb" "$image"
-        else
-            err "Cannot package zip: $image does not exist. Run build first."
-            exit 1
-        fi
+    if [[ ! -f "$image" || ! -f "$OUT_DIR/.config" || ! -f "$BUILD_DIR/.pox-image-manifest" ]] ||
+       ! cmp -s "$BUILD_DIR/.pox-image-manifest" <(image_manifest "$image"); then
+        err "No verified image for this source and variant. Run './build.sh kernel' first."
+        exit 1
     fi
 
     local stage="$BUILD_DIR/.anykernel_stage"
@@ -854,6 +966,10 @@ package_zip() {
     if [[ -n "$ROOT_ZIP_NAME" && "$BUNDLE_ROOT" == "1" ]]; then
         local root_zip="$stage/$ROOT_ZIP_NAME"
         local root_source="$ROOT_PINNED_ZIP"
+        if [[ -z "$root_source" && -n "$ROOT_APK_URL" ]]; then
+            root_source="$BUILD_DIR/.${ROOT_APK_NAME}"
+            curl -fsSL --retry 2 --connect-timeout 20 -o "$root_source" "$ROOT_APK_URL" || rm -f "$root_source"
+        fi
         if [[ -n "$root_source" && -f "$root_source" ]]; then
             cp -f "$root_source" "$root_zip"
             ROOT_ASSET="$(basename "$root_source")"
@@ -914,7 +1030,7 @@ package_zip() {
         echo " Toolchain: $toolchain_ver"
         echo " Defconfig: $DEFCONFIG (APatch ready)"
         echo " Root Auto-Flash: ${ROOT_LABEL:-none} ${ROOT_ASSET:-disabled}"
-        echo " Memory: iOS-Style On-Demand Multi-Stream Compressed ZRAM"
+        echo " Memory: Adaptive On-Demand Multi-Stream Compressed ZRAM"
         echo " Gaming: Zero Frame-Drop Gaming Mode Controller"
         echo "========================================================"
         echo ""
@@ -974,9 +1090,9 @@ ui_print "  * Build Date   : $COMMIT_DATE              ";
 ui_print "  * Toolchain    : $toolchain_ver            ";
 ui_print "  * Features     : APatch / KernelPatch ready";
 ui_print "  * Crypto Engine: ARMv8 CE & NEON Accelerated";
-ui_print "  * Mem Engine   : iOS-Style On-Demand ZRAM  ";
+ui_print "  * Mem Engine   : Adaptive On-Demand ZRAM  ";
 ui_print "  * Game Engine  : Zero Frame-Drop Gaming Mode";
-ui_print "  * Display Mode : iOS D65 & Sunlight HBM Overdrive";
+ui_print "  * Display Mode : Calibrated D65 & Sunlight HBM";
 ui_print "  * Perf Mode    : Tri-State Auto-Trigger Engine";
 ui_print " --------------------------------------------";
 ui_print "  LATEST COMMIT:";
@@ -1003,13 +1119,13 @@ dump_boot;
 if [ -d "\$RAMDISK" ]; then
     ui_print " [*] Injecting memory enhancement & gaming mode into ramdisk...";
 
-    # 1. iOS-Style On-Demand Compressed Memory Management
+    # 1. Adaptive On-Demand Compressed Memory Management
     cat << 'RC_EOF' > \$RAMDISK/init.memory_enhanced.rc
-# Pox adaptive memory (HarmonyOS EROFS-cache + MGLRU lesson, 4.14-safe):
-# - swappiness 100: anon -> per-CPU zstd ZRAM (no LMK kills, 85% fewer kills lesson)
+# Pox adaptive memory (4.14-safe cache & zstd ZRAM reclaim tuning):
+# - swappiness 100: anon -> per-CPU zstd ZRAM (fewer LMK kills under load)
 # - watermark 150: early kswapd fits 8.3ms frame budget (gaming raises to 200, powersave drops to 100)
 # - page-cluster 0: no swap readahead (ZRAM random; readahead wastes CPU/RAM)
-# - vfs pressure 50: retain dentries for instant launch (EROFS block-cache lesson)
+# - vfs pressure 50: retain dentries for instant app launch
 # - dirty 20/10: throughput (gaming tightens to 10/5 for latency)
 # Kernel gaming_mode switches these per-mode; boot sets balanced baseline.
 on boot
@@ -1023,7 +1139,7 @@ on boot
     write /proc/sys/vm/dirty_writeback_centisecs 300
     write /proc/sys/vm/stat_interval 10
 
-    # Advanced CFS & Interactivity Tunables (FreeBSD ULE / Windows NT Dynamic Boost)
+    # Interactive CFS & Wakeup Preemption Tunables
     write /proc/sys/kernel/sched_latency_ns 3000000
     write /proc/sys/kernel/sched_min_granularity_ns 300000
     write /proc/sys/kernel/sched_wakeup_granularity_ns 250000
@@ -1067,14 +1183,16 @@ on property:sys.boot_completed=1
 RC_EOF
     chmod 644 \$RAMDISK/init.memory_enhanced.rc
 
-    # 2. Zero Frame-Drop Gaming Mode, Real Colors Calibration & ROM Performance Mode Triggers
+    # 2. Zero Frame-Drop Gaming Mode, Color Calibration & ROM Performance Mode Triggers
     cat << 'RC_EOF' > \$RAMDISK/init.gaming.rc
-# Gaming Mode & iOS Display Init Script for Redmi Note 8 Pro (begonia)
-# Triggers full gaming performance optimizations and color profiles
+# Gaming Mode & Color Calibration Init Script for Redmi Note 8 Pro (begonia)
+# Triggers gaming performance optimizations and display color profiles
 
 on boot
     chmod 0644 /proc/perfmgr/gaming_mode
     chmod 0644 /sys/kernel/gaming_mode
+    chmod 0644 /proc/perfmgr/color_reference
+    chmod 0644 /sys/kernel/color_reference
     chmod 0644 /proc/perfmgr/true_tone
     chmod 0644 /sys/kernel/true_tone
     chmod 0644 /proc/perfmgr/color_mode
@@ -1093,13 +1211,15 @@ on boot
     chmod 0666 /sys/devices/platform/flashlights_mt6360/torchbrightness
     chmod 0644 /proc/perfmgr/camera_profile
     chmod 0644 /sys/kernel/camera_profile
+    chmod 0644 /proc/perfmgr/camera_log
+    chmod 0644 /sys/kernel/camera_log
     chmod 0644 /proc/perfmgr/slog3
     chmod 0644 /sys/kernel/slog3
     chmod 0644 /proc/perfmgr/camera_4k60
     chmod 0644 /sys/kernel/camera_4k60
     # Universal USB OTG: keep every adapter working plug-and-play.
     # Directory needs +x to enumerate; device nodes stay world-
-    # accessible so DACs/serial/ethernet/iPhone tethering just work.
+    # accessible so DACs/serial/ethernet/USB tethering just work.
     chmod 0755 /dev/bus/usb
     chmod 0666 /dev/bus/usb/*/* 2>/dev/null || true
     chmod 0666 /dev/ttyUSB0
@@ -1121,8 +1241,6 @@ on boot
     chmod 0644 /proc/perfmgr/fast_charge
     chmod 0644 /proc/perfmgr/dt2w
     chmod 0644 /sys/android_touch/doubletap2wake
-    chmod 0644 /proc/perfmgr/dynamic_fsync
-    chmod 0644 /sys/kernel/dynamic_fsync/dynamic_fsync
     chmod 0644 /sys/module/task_turbo/parameters/feats
     chmod 0644 /proc/perfmgr/battery_bypass
     chmod 0644 /proc/perfmgr/battery_limit
@@ -1132,7 +1250,7 @@ on boot
     chmod 0644 /sys/module/ged/parameters/boost_gpu_enable
     chmod 0644 /sys/module/ged/parameters/gx_force_cpu_boost
     write /sys/module/ged/parameters/boost_gpu_enable 1
-    write /proc/perfmgr/true_tone 1
+    write /proc/perfmgr/color_reference 1
     write /proc/perfmgr/color_mode 1
     write /proc/perfmgr/fast_charge 1
 
@@ -1316,10 +1434,12 @@ on boot
     write /sys/kernel/battery_protection/thermal_guard 0
     write /sys/kernel/battery_protection/temp_limit 48
 
-    # True Tone System Default (Calibrated Liquid Retina D65)
+    # Display Color Default (Calibrated D65 Reference)
+    chmod 0644 /proc/perfmgr/color_reference
+    chmod 0644 /sys/kernel/color_reference
     chmod 0644 /proc/perfmgr/true_tone
     chmod 0644 /sys/kernel/true_tone
-    write /proc/perfmgr/true_tone 1
+    write /proc/perfmgr/color_reference 1
 RC_EOF
     chmod 644 \$RAMDISK/init.battery_guard.rc
 
@@ -1369,10 +1489,10 @@ ui_print "     - EAS Schedutil & Fork: 32% capacity margin & child_runs_first ac
 ui_print "     - Flash Storage Queue: rq_affinity=2, iostats=0 & nomerges tuning";
 ui_print "     - LiquidCool Gaming Thermal: 1200mW CPU & 1000mW GPU floor lock";
 ui_print "     - Storage I/O: BFQ hierarchical scheduler & 512KB readahead active";
-ui_print "     - Cinema Camera Engine: 4K 60FPS unlocked & Sony S-Log3 active";
+ui_print "     - Cinema Camera Engine: 4K 60FPS unlocked & Cinema Log profile ready";
 ui_print "     - APatch / KernelPatch KALLSYMS: enabled";
-ui_print "     - iOS-Style Compressed Memory: ZSTD ZRAM, 24MB cushion, vfs=50";
-ui_print "     - True Tone Display Engine: Calibrated D65 Liquid Retina reference active";
+ui_print "     - Adaptive Compressed Memory: ZSTD ZRAM, early reclaim, vfs=50";
+ui_print "     - Display Color Engine: Calibrated D65 reference active";
 ui_print "     - Video Anti-Lag Engine: VDEC/VENC clock floor & LP4-2100 DDR active";
 ui_print "     - Zero Frame-Drop Gaming Mode: active on ROM Performance toggle";
 ui_print "     - FPSGO Ultra-Rescue + Mali-G76 MC4 Touch Boost: enabled";
@@ -1423,6 +1543,8 @@ if [ -n "\$ROOT_SRC" ]; then
         else
             ui_print " [!] ${ROOT_LABEL:-root package} did not produce a patched boot image.";
         fi;
+    elif [ "${ROOT_FLAVOR}" = "ksu" ]; then
+        ui_print " [i] ${ROOT_LABEL:-root} is built into the kernel; nothing to patch.";
     else
         ui_print " [!] ${ROOT_LABEL:-root package} installer not found; skipping root step.";
     fi;
@@ -1504,6 +1626,17 @@ FP_SH_EOF
     cp -f "$zip_file" "$BUILD_DIR/${KERNEL_NAME}-${KERNEL_VERSION}-${VERSION_NAME}-${DATE}.zip"
     cp -f "$zip_file" "$BUILD_DIR/${KERNEL_NAME}-${KERNEL_VERSION}-${VERSION_NAME}-${DEVICE_CODENAME}.zip"
     ln -sf "$(basename "$zip_file")" "$BUILD_DIR/latest.zip"
+
+    # Fixed names that Pox Manager downloads when switching root variant.
+    # Overclock is off until switched on in the app, so those builds keep the
+    # names; other extra feature sets must not take them.
+    local flavor="${VARIANT//overclock/}"
+    flavor="${flavor//[ ,]/}"
+    if [[ "$flavor" =~ ^(vanilla|apatch|folkpatch|ksu)$ ]]; then
+        local asset="Pox-${DEVICE_CODENAME}-${flavor}.zip"
+        cp -f "$zip_file" "$BUILD_DIR/$asset"
+        (cd "$BUILD_DIR" && sha256sum "$asset" > "$asset.sha256")
+    fi
     ln -sf "$(basename "$zip_file")" "$BUILD_DIR/${COMMIT_HASH}.zip"
 
     write_build_metadata "$zip_file"
@@ -1626,6 +1759,10 @@ case "$ACTION" in
         package_zip
         install_device
         ;;
+    apply|patch)
+        log "Variant patches applied successfully ($APPLIED_PATCHES)."
+        exit 0
+        ;;
     all|"")
         build_kernel
         package_zip
@@ -1633,9 +1770,9 @@ case "$ACTION" in
     *)
         err "Unknown action: $ACTION"
         echo "Usage: $0 [all|kernel|zip|install|build-install|menuconfig|patches|unvariant|clean|distclean]"
-        echo "       VARIANT=ksu,c2 $0 all    # root flavor + media overlay"
+        echo "       VARIANT=ksu,debloat $0 all   # root flavor + feature set"
         echo "       $0 patches               # list available patch sets"
-        echo "       $0 unvariant             # restore the clean onyx tree"
+        echo "       $0 unvariant             # restore the clean main tree"
         exit 1
         ;;
 esac

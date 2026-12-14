@@ -1,0 +1,4852 @@
+diff --git a/arch/arm64/configs/debloat.config b/arch/arm64/configs/debloat.config
+new file mode 100644
+index 000000000..61b2ee379
+--- /dev/null
++++ b/arch/arm64/configs/debloat.config
+@@ -0,0 +1,28 @@
++CONFIG_SULTAN_DEBLOAT=y
++CONFIG_SULTAN_NO_LOGS=y
++CONFIG_CONSOLE_LOGLEVEL_DEFAULT=1
++CONFIG_MESSAGE_LOGLEVEL_DEFAULT=4
++# CONFIG_DEBUG_FS is not set
++# CONFIG_BLK_DEBUG_FS is not set
++# CONFIG_ZSMALLOC_STAT is not set
++# CONFIG_SCHED_DEBUG is not set
++# CONFIG_SCHEDSTATS is not set
++# CONFIG_FAULT_INJECTION is not set
++# CONFIG_IKHEADERS is not set
++# CONFIG_TRACER_MAX_TRACE is not set
++# CONFIG_TRACER_SNAPSHOT is not set
++# CONFIG_CIFS_DEBUG is not set
++# CONFIG_TOUCHSCREEN_NVT_DEBUG_FS is not set
++# CONFIG_KTRACE is not set
++# CONFIG_FORTIFY_SOURCE is not set
++# CONFIG_MMPROFILE is not set
++# CONFIG_MTK_MMPROFILE_SUPPORT is not set
++# CONFIG_MTK_AEE_AED is not set
++# CONFIG_MTK_AEE_HANG_DETECT is not set
++# CONFIG_MTK_CHARGER_UNLIMITED is not set
++# CONFIG_MTK_SELINUX_AEE_WARNING is not set
++# CONFIG_MTK_DRAM_LOG_STORE is not set
++# CONFIG_CONSOLE_LOCK_DURATION_DETECT is not set
++# CONFIG_PD_DBG_INFO is not set
++# CONFIG_MTK_ATF_LOGGER is not set
++# CONFIG_MTK_TINYSYS_SCP_LOGGER_SUPPORT is not set
+diff --git a/drivers/base/core.c b/drivers/base/core.c
+index 830bb3cca..90a319dfa 100644
+--- a/drivers/base/core.c
++++ b/drivers/base/core.c
+@@ -3051,8 +3051,9 @@ void dev_printk(const char *level, const struct device *dev,
+ }
+ EXPORT_SYMBOL(dev_printk);
+ 
++/* Parentheses protect generated symbols from function-like call-site macros. */
+ #define define_dev_printk_level(func, kern_level)		\
+-void func(const struct device *dev, const char *fmt, ...)	\
++void (func)(const struct device *dev, const char *fmt, ...)	\
+ {								\
+ 	struct va_format vaf;					\
+ 	va_list args;						\
+diff --git a/drivers/misc/mediatek/aee/common/aee-common.c b/drivers/misc/mediatek/aee/common/aee-common.c
+index 64b344258..27d6aff9d 100644
+--- a/drivers/misc/mediatek/aee/common/aee-common.c
++++ b/drivers/misc/mediatek/aee/common/aee-common.c
+@@ -72,7 +72,7 @@ void aee_oops_free(struct aee_oops *oops)
+ 	vfree(oops->userthread_stack.Userthread_Stack);
+ 	vfree(oops->userthread_maps.Userthread_maps);
+ 	kfree(oops);
+-	pr_notice("%s\n", __func__);
++	pr_debug("%s\n", __func__);
+ }
+ EXPORT_SYMBOL(aee_oops_free);
+ 
+@@ -119,6 +119,10 @@ void aee_kernel_warning_api_func(const char *file, const int line,
+ 	int offset = 0;
+ 	va_list args;
+ 
++	if (IS_ENABLED(CONFIG_SULTAN_NO_LOGS) &&
++	    !(g_aee_api && g_aee_api->kernel_reportAPI))
++		return;
++
+ 	va_start(args, msg);
+ 	offset += snprintf(msgbuf, KERNEL_REPORT_LENGTH, "<%s:%d> ", file,
+ 			line);
+@@ -147,6 +151,10 @@ void aee_kernel_reminding_api(const char *file, const int line,
+ 	int offset = 0;
+ 	va_list args;
+ 
++	if (IS_ENABLED(CONFIG_SULTAN_NO_LOGS) &&
++	    !(g_aee_api && g_aee_api->kernel_reportAPI))
++		return;
++
+ 	va_start(args, msg);
+ 	offset += snprintf(msgbuf, KERNEL_REPORT_LENGTH, "<%s:%d> ",
+ 				file, line);
+diff --git a/drivers/misc/mediatek/base/power/mcdi/mcdi_v1/mtk_mcdi_main.c b/drivers/misc/mediatek/base/power/mcdi/mcdi_v1/mtk_mcdi_main.c
+index c6d0c712b..b184b011e 100644
+--- a/drivers/misc/mediatek/base/power/mcdi/mcdi_v1/mtk_mcdi_main.c
++++ b/drivers/misc/mediatek/base/power/mcdi/mcdi_v1/mtk_mcdi_main.c
+@@ -580,6 +580,9 @@ void mcdi_heart_beat_log_dump(void)
+ 	unsigned int cluster_mask = 0;
+ 	struct mcdi_feature_status feature_stat;
+ 
++	if (IS_ENABLED(CONFIG_SULTAN_NO_LOGS))
++		return;
++
+ 	spin_lock_irqsave(&mcdi_heart_beat_spin_lock, flags);
+ 
+ 	mcdi_heart_beat_log_curr = idle_get_current_time_ms();
+@@ -643,7 +646,7 @@ void mcdi_heart_beat_log_dump(void)
+ 	mcdi_buf_append(buf, ", system_idle_hint = %08x",
+ 						system_idle_hint_result_raw());
+ 
+-	printk_deferred("[mcdi]%s\n", get_mcdi_buf(buf));
++	printk_deferred(KERN_INFO "[mcdi]%s\n", get_mcdi_buf(buf));
+ }
+ 
+ int wfi_enter(int cpu)
+diff --git a/drivers/misc/mediatek/base/power/mcdi/mcdi_v1/mtk_mcdi_util.c b/drivers/misc/mediatek/base/power/mcdi/mcdi_v1/mtk_mcdi_util.c
+index bf901d75a..e033e5fc3 100644
+--- a/drivers/misc/mediatek/base/power/mcdi/mcdi_v1/mtk_mcdi_util.c
++++ b/drivers/misc/mediatek/base/power/mcdi/mcdi_v1/mtk_mcdi_util.c
+@@ -79,7 +79,7 @@ static inline int mcdi_mcupm_ready(void)
+ 		ret = (sta == MCUPM_FW_KICK) ? true : false;
+ 		set_mcupmfw_load_info((ret == true) ? 1 : 0);
+ 		if (!ret)
+-			printk_deferred("[MCDI] load mcupmfw fail(%s - 0x%x)\n",
++			printk_deferred(KERN_ERR "[MCDI] load mcupmfw fail(%s - 0x%x)\n",
+ 				(sta == MCUPM_SMC_CALL) ? "smc fail" :
+ 				(sta == MCUPM_FW_PARSE) ? "fw parse fail" :
+ 				"unknown", sta);
+diff --git a/drivers/misc/mediatek/base/power/mcdi/mtk_mcdi_governor.c b/drivers/misc/mediatek/base/power/mcdi/mtk_mcdi_governor.c
+index 0ff3cd96d..a01407cbd 100644
+--- a/drivers/misc/mediatek/base/power/mcdi/mtk_mcdi_governor.c
++++ b/drivers/misc/mediatek/base/power/mcdi/mtk_mcdi_governor.c
+@@ -281,8 +281,8 @@ static void mcdi_cancel_timer(int cpu)
+ 		mcdi_cluster.tmr_running = false;
+ 		mcdi_cluster.owner = -1;
+ 		RCU_NONIDLE(ret = hrtimer_try_to_cancel(&mcdi_cluster.timer));
+-		if (ret < 0)
+-			printk_deferred("[mcdi]timer cancel fail\n");
++		if (ret < 0 && !IS_ENABLED(CONFIG_SULTAN_NO_LOGS))
++			printk_deferred(KERN_DEBUG "[mcdi]timer cancel fail\n");
+ 	}
+ 
+ 	spin_unlock_irqrestore(&mcdi_cluster_spin_lock, flags);
+@@ -612,7 +612,8 @@ int mcdi_governor_select(int cpu, int cluster_idx)
+ 		if (val >= BOOT_TIME_LIMIT) {
+ 			boot_time_check = 1;
+ 			mcdi_ap_ready();
+-			printk_deferred("[mcdi]bootup check: PASS\n");
++			if (!IS_ENABLED(CONFIG_SULTAN_NO_LOGS))
++				printk_deferred(KERN_INFO "[mcdi]bootup check: PASS\n");
+ 		} else {
+ 			return MCDI_STATE_WFI;
+ 		}
+diff --git a/drivers/misc/mediatek/pmic/mt6359/v1/mt6359_gauge.c b/drivers/misc/mediatek/pmic/mt6359/v1/mt6359_gauge.c
+index eb48e50e3..534346b4e 100644
+--- a/drivers/misc/mediatek/pmic/mt6359/v1/mt6359_gauge.c
++++ b/drivers/misc/mediatek/pmic/mt6359/v1/mt6359_gauge.c
+@@ -763,7 +763,7 @@ static void fgauge_read_RTC_boot_status(void)
+ 		bat_plug_out_time = 31;	/*[12:8], 5 bits*/
+ 	}
+ 
+-	bm_err(
++	bm_info(
+ 	"[%s] rtc_invalid %d plugout %d plugout_time %d spare3 0x%x spare0 0x%x hw_id 0x%x\n",
+ 			__func__,
+ 			rtc_invalid, is_bat_plugout, bat_plug_out_time,
+@@ -787,7 +787,7 @@ static int fgauge_initial(struct gauge_device *gauge_dev)
+ 	fgauge_get_info(gauge_dev, GAUGE_BAT_PLUG_STATUS, &bat_flag);
+ 	fgauge_get_info(gauge_dev, GAUGE_PL_CHARGING_STATUS, &is_charger_exist);
+ 
+-	bm_err("bat_plug:%d chr:%d info:0x%x\n",
++	bm_info("bat_plug:%d chr:%d info:0x%x\n",
+ 		bat_flag, is_charger_exist,
+ 		upmu_get_reg_value(PMIC_RG_SYSTEM_INFO_CON0_ADDR));
+ 
+@@ -1183,7 +1183,7 @@ static int fgauge_reset_hw(struct gauge_device *gauge_dev)
+ 
+ 	ret = pmic_config_interface(
+ 		MT6359_FGADC_CON1, 0x0630, 0x0F00, 0x0);
+-	bm_err("[fgauge_hw_reset] reset fgadc car ret =%d\n", ret);
++	bm_info("[fgauge_hw_reset] reset fgadc car ret =%d\n", ret);
+ 
+ 	mdelay(1);
+ 
+@@ -1255,7 +1255,7 @@ static int read_hw_ocv_6359_power_on_rdy(void)
+ 	int pon_rdy = 0;
+ 
+ 	pon_rdy = pmic_get_register_value(PMIC_AUXADC_ADC_RDY_PWRON_PCHR);
+-	bm_err("[%s] pwron_PCHR_rdy %d\n", __func__, pon_rdy);
++	bm_info("[%s] pwron_PCHR_rdy %d\n", __func__, pon_rdy);
+ 
+ 	return pon_rdy;
+ }
+@@ -1410,12 +1410,12 @@ int read_hw_ocv(struct gauge_device *gauge_dev, int *data)
+ 	gauge_dev->fg_hw_info.charger_zcv = _hw_ocv_chgin;
+ 	gauge_dev->fg_hw_info.hw_zcv = _hw_ocv;
+ 
+-	bm_err("[%s] g_fg_is_charger_exist %d _hw_ocv_chgin_rdy %d pl:%d %d\n",
++	bm_info("[%s] g_fg_is_charger_exist %d _hw_ocv_chgin_rdy %d pl:%d %d\n",
+ 		__func__, g_fg_is_charger_exist, _hw_ocv_chgin_rdy,
+ 		pl_charging_status, moniter_plchg_bit);
+-	bm_err("[%s] _hw_ocv %d _sw_ocv %d now_thr %d\n",
++	bm_info("[%s] _hw_ocv %d _sw_ocv %d now_thr %d\n",
+ 		__func__, _prev_hw_ocv, _sw_ocv, now_thr);
+-	bm_err("[%s] _hw_ocv %d _hw_ocv_src %d _prev_hw_ocv %d _prev_hw_ocv_src %d _flag_unreliable %d\n",
++	bm_info("[%s] _hw_ocv %d _hw_ocv_src %d _prev_hw_ocv %d _prev_hw_ocv_src %d _flag_unreliable %d\n",
+ 		__func__, _hw_ocv, _hw_ocv_src, _prev_hw_ocv,
+ 		_prev_hw_ocv_src, _flag_unreliable);
+ 	bm_debug("[%s] _hw_ocv_59_pon_rdy %d _hw_ocv_59_pon %d _hw_ocv_59_plugin %d _hw_ocv_chgin %d _sw_ocv %d now_temp %d now_thr %d\n",
+@@ -2008,7 +2008,7 @@ static int fgauge_get_nag_c_dltv(
+ 		NAG_C_DLTV_mV_value = REG_to_MV_value(NAG_C_DLTV_reg_value);
+ 		*nag_c_dltv = NAG_C_DLTV_mV_value;
+ 
+-		bm_err("[fg_bat_nafg][%s] mV:Reg[%d:%d] [b10:%d][26_16(0x%04x) 15_00(0x%04x)] corner:%d\n",
++		bm_debug("[fg_bat_nafg][%s] mV:Reg[%d:%d] [b10:%d][26_16(0x%04x) 15_00(0x%04x)] corner:%d\n",
+ 			__func__, NAG_C_DLTV_mV_value, NAG_C_DLTV_reg_value,
+ 			bcheckbit10, NAG_C_DLTV_value_H, NAG_C_DLTV_value,
+ 			g_nag_corner);
+@@ -2019,7 +2019,7 @@ static int fgauge_get_nag_c_dltv(
+ 			REG_to_MV_value(NAG_C_DLTV_reg_value);
+ 		*nag_c_dltv = NAG_C_DLTV_mV_value;
+ 
+-		bm_err("[fg_bat_nafg][%s] mV:Reg[%d:%d] [b10:%d][26_16(0x%04x) 15_00(0x%04x)] corner:%d\n",
++		bm_debug("[fg_bat_nafg][%s] mV:Reg[%d:%d] [b10:%d][26_16(0x%04x) 15_00(0x%04x)] corner:%d\n",
+ 			__func__, NAG_C_DLTV_mV_value, NAG_C_DLTV_reg_value,
+ 			bcheckbit10, NAG_C_DLTV_value_H, NAG_C_DLTV_value,
+ 			g_nag_corner);
+@@ -2089,7 +2089,7 @@ static void fgauge_set_zcv_intr_internal(
+ 	pmic_set_register_value(PMIC_FG_ZCV_CAR_TH_30_16,
+ 				fg_zcv_car_thr_h_reg);
+ 
+-	bm_err("[FG_ZCV_INT][%s] det_time %d mv %d reg %lld 30_16 0x%x 15_00 0x%x\n",
++	bm_info("[FG_ZCV_INT][%s] det_time %d mv %d reg %lld 30_16 0x%x 15_00 0x%x\n",
+ 		__func__, fg_zcv_det_time, fg_zcv_car_th, fg_zcv_car_th_reg,
+ 		fg_zcv_car_thr_h_reg, fg_zcv_car_thr_l_reg);
+ }
+@@ -2120,7 +2120,7 @@ static int fgauge_set_zcv_interrupt_threshold(
+ 
+ 	fg_zcv_car_th = (fg_zcv_det_time + 1) * 4 * zcv_avg_current / 60;
+ 
+-	bm_err("[%s] current:%d, fg_zcv_det_time:%d, fg_zcv_car_th:%d\n",
++	bm_info("[%s] current:%d, fg_zcv_det_time:%d, fg_zcv_car_th:%d\n",
+ 		__func__, zcv_avg_current, fg_zcv_det_time, fg_zcv_car_th);
+ 
+ 	fgauge_set_zcv_intr_internal(
+@@ -2146,14 +2146,14 @@ void battery_dump_nag(void)
+ 	vbat_val = nag_vbat_reg & 0x7fff;
+ 	nag_vbat_mv = REG_to_MV_value(vbat_val);
+ 
+-	bm_err("[read_nafg_vbat] i:%d nag_vbat_reg 0x%x nag_vbat_mv %d:%d %d, nag_zcv:%d,_zcv_reg:0x%x,thr:%d,_thr_reg:0x%x\n",
++	bm_debug("[read_nafg_vbat] i:%d nag_vbat_reg 0x%x nag_vbat_mv %d:%d %d, nag_zcv:%d,_zcv_reg:0x%x,thr:%d,_thr_reg:0x%x\n",
+ 		i, nag_vbat_reg, nag_vbat_mv, vbat_val,
+ 		pmic_get_battery_voltage(),
+ 		nag_zcv_mv, _zcv_reg, nag_c_dltv_mv, _thr_reg
+ 		);
+ 
+ 
+-	bm_err("[read_nafg_vbat1] %d %d %d %d %d %d %d %d %d %d\n",
++	bm_debug("[read_nafg_vbat1] %d %d %d %d %d %d %d %d %d %d\n",
+ 		pmic_get_register_value(PMIC_AUXADC_NAG_C_DLTV_IRQ),
+ 		pmic_get_register_value(PMIC_AUXADC_NAG_IRQ_EN),
+ 		pmic_get_register_value(PMIC_AUXADC_NAG_PRD_SEL),
+@@ -2166,7 +2166,7 @@ void battery_dump_nag(void)
+ 		pmic_get_register_value(PMIC_AUXADC_NAG_CNT_15_0)
+ 		);
+ 
+-	bm_err("[read_nafg_vbat2] %d %d %d %d %d %d %d %d %d %d\n",
++	bm_debug("[read_nafg_vbat2] %d %d %d %d %d %d %d %d %d %d\n",
+ 		pmic_get_register_value(PMIC_RG_AUXADC_CK_PDN_HWEN),
+ 		pmic_get_register_value(PMIC_RG_AUXADC_CK_PDN),
+ 		pmic_get_register_value(PMIC_RG_AUXADC_RNG_CK_PDN_HWEN),
+@@ -2568,7 +2568,7 @@ int fgauge_get_hw_status(
+ 	gauge_dev->fg_hw_info.time = time;
+ 
+ 
+-	bm_err("[FGADC_intr_end][%s][read_fg_hw_info] curr_1 %d curr_2 %d Iavg %d sign %d car %d ncar %d time %d\n",
++	bm_info("[FGADC_intr_end][%s][read_fg_hw_info] curr_1 %d curr_2 %d Iavg %d sign %d car %d ncar %d time %d\n",
+ 		intr_name, gauge_dev->fg_hw_info.current_1,
+ 		gauge_dev->fg_hw_info.current_2,
+ 		gauge_dev->fg_hw_info.current_avg,
+@@ -2605,7 +2605,7 @@ int fgauge_enable_iavg_interrupt(
+ 
+ int vbat2_debug_dump(void)
+ {
+-	bm_err("[%s]thd:[%d %d]prd:%d debt:[%d %d],L[%d %d %d]H[%d %d %d]en[l:%d h:%d]en:%d\n",
++	bm_debug("[%s]thd:[%d %d]prd:%d debt:[%d %d],L[%d %d %d]H[%d %d %d]en[l:%d h:%d]en:%d\n",
+ 		__func__,
+ 		pmic_get_register_value(PMIC_AUXADC_LBAT2_VOLT_MIN),
+ 		pmic_get_register_value(PMIC_AUXADC_LBAT2_VOLT_MAX),
+@@ -2728,7 +2728,7 @@ int fgauge_set_vbat_low_threshold(
+ 	pmic_set_register_value(PMIC_AUXADC_LBAT2_DEBT_MIN_SEL,
+ 				vbat2_det_counter);
+ 
+-	bm_err("[fg_set_vbat2_l_th] thr:%d [0x%x %d 0x%x %d 0x%x] get [0x%x 0x%x 0x%x]\n",
++	bm_info("[fg_set_vbat2_l_th] thr:%d [0x%x %d 0x%x %d 0x%x] get [0x%x 0x%x 0x%x]\n",
+ 		threshold,
+ 		vbat2_l_th_reg,
+ 		gauge_dev->fg_cust_data->vbat2_det_time, vbat2_det_time,
+@@ -2834,20 +2834,20 @@ static int fgauge_enable_car_tune_value_calibration(
+ 				uvalue32 = (unsigned int) uvalue16;
+ 				if (uvalue32 <= 0x8000) {
+ 					Temp_Value1 = (long long)uvalue32;
+-					bm_err("[111]uvalue16 %d uvalue32 %d Temp_Value1 %lld\n",
++					bm_debug("[111]uvalue16 %d uvalue32 %d Temp_Value1 %lld\n",
+ 						uvalue16, uvalue32,
+ 						Temp_Value1);
+ 				} else if (uvalue32 > 0x8000) {
+ 					Temp_Value1 =
+ 						(long long) (65535 - uvalue32);
+-					bm_err("[222]uvalue16 %d uvalue32 %d Temp_Value1 %lld\n",
++					bm_debug("[222]uvalue16 %d uvalue32 %d Temp_Value1 %lld\n",
+ 						uvalue16, uvalue32,
+ 						Temp_Value1);
+ 				}
+ 				sum_all += Temp_Value1;
+ 				avg_cnt++;
+ 				/*****************/
+-				bm_err("[333]uvalue16 %d uvalue32 %d Temp_Value1 %lld sum_all %lld\n",
++				bm_debug("[333]uvalue16 %d uvalue32 %d Temp_Value1 %lld sum_all %lld\n",
+ 					uvalue16, uvalue32,
+ 					Temp_Value1, sum_all);
+ 				/*****************/
+@@ -2857,7 +2857,7 @@ static int fgauge_enable_car_tune_value_calibration(
+ 		/*calculate the real world data    */
+ 		/*current_from_ADC = sum_all / avg_cnt;*/
+ 		temp_sum = sum_all;
+-		bm_err("[444]sum_all %lld temp_sum %lld avg_cnt %d current_from_ADC %lld\n",
++		bm_debug("[444]sum_all %lld temp_sum %lld avg_cnt %d current_from_ADC %lld\n",
+ 			sum_all, temp_sum, avg_cnt, current_from_ADC);
+ 
+ 		if (avg_cnt != 0) {
+@@ -2870,12 +2870,12 @@ static int fgauge_enable_car_tune_value_calibration(
+ 
+ 		current_from_ADC = temp_sum;
+ 
+-		bm_err("[555]sum_all %lld temp_sum %lld avg_cnt %d current_from_ADC %lld\n",
++		bm_debug("[555]sum_all %lld temp_sum %lld avg_cnt %d current_from_ADC %lld\n",
+ 			sum_all, temp_sum, avg_cnt, current_from_ADC);
+ 
+ 		Temp_Value2 = current_from_ADC * UNIT_FGCURRENT;
+ 
+-		bm_err("[555]Temp_Value2 %lld current_from_ADC %lld UNIT_FGCURRENT %d\n",
++		bm_debug("[555]Temp_Value2 %lld current_from_ADC %lld UNIT_FGCURRENT %d\n",
+ 			Temp_Value2, current_from_ADC, UNIT_FGCURRENT);
+ 
+ 		/* Move 100 from denominator to cali_car_tune's numerator */
+@@ -2886,7 +2886,7 @@ static int fgauge_enable_car_tune_value_calibration(
+ 		Temp_Value2 = div_s64(Temp_Value2, 10000);
+ #endif
+ 
+-		bm_err("[666]Temp_Value2 %lld current_from_ADC %lld UNIT_FGCURRENT %d\n",
++		bm_debug("[666]Temp_Value2 %lld current_from_ADC %lld UNIT_FGCURRENT %d\n",
+ 			Temp_Value2, current_from_ADC, UNIT_FGCURRENT);
+ 
+ 		dvalue = (unsigned int) Temp_Value2;
+@@ -2896,7 +2896,7 @@ static int fgauge_enable_car_tune_value_calibration(
+ 			dvalue = (dvalue * DEFAULT_R_FG) /
+ 				gauge_dev->fg_cust_data->r_fg_value;
+ 
+-		bm_err("[666]dvalue %d fg_cust_data.r_fg_value %d\n",
++		bm_debug("[666]dvalue %d fg_cust_data.r_fg_value %d\n",
+ 			dvalue, gauge_dev->fg_cust_data->r_fg_value);
+ 
+ 		/* Move 100 from denominator to cali_car_tune's numerator */
+@@ -2906,13 +2906,13 @@ static int fgauge_enable_car_tune_value_calibration(
+ 			cali_car_tune =
+ 				meta_input_cali_current * 1000 * 100 / dvalue;
+ 
+-		bm_err("[777]dvalue %d fg_cust_data.r_fg_value %d cali_car_tune %d\n",
++		bm_debug("[777]dvalue %d fg_cust_data.r_fg_value %d cali_car_tune %d\n",
+ 			dvalue, gauge_dev->fg_cust_data->r_fg_value,
+ 			cali_car_tune);
+ 
+ 		*car_tune_value = cali_car_tune;
+ 
+-		bm_err(
++		bm_info(
+ 			"[fgauge_meta_cali_car_tune_value][%d] meta:%d, adc:%lld, UNI_FGCUR:%d, r_fg_value:%d\n",
+ 			cali_car_tune, meta_input_cali_current,
+ 			current_from_ADC, UNIT_FGCURRENT,
+@@ -2965,7 +2965,7 @@ int fgauge_is_rtc_invalid(struct gauge_device *gauge_dev, int *invalid)
+ 	/* because it has been reset by fg_set_fg_reset_rtc_status() */
+ 
+ 	*invalid = rtc_invalid;
+-	bm_err("[fg_get_rtc_invalid] rtc_invalid %d\n", rtc_invalid);
++	bm_info("[fg_get_rtc_invalid] rtc_invalid %d\n", rtc_invalid);
+ 
+ 	return 0;
+ }
+@@ -3010,7 +3010,7 @@ int fgauge_set_reset_status(struct gauge_device *gauge_dev, int reset)
+ 	/* read spare3 again */
+ 	after_rst_spare3_reg = get_rtc_spare_fg_value();
+ 
+-	bm_err("[fgauge_read_RTC_boot_status] spare0 0x%x 0x%x, spare3 0x%x 0x%x\n",
++	bm_info("[fgauge_read_RTC_boot_status] spare0 0x%x 0x%x, spare3 0x%x 0x%x\n",
+ 		spare0_reg, after_rst_spare0_reg, spare3_reg,
+ 		after_rst_spare3_reg);
+ 
+@@ -3119,7 +3119,7 @@ int fgauge_set_battery_cycle_interrupt(
+ 	pmic_set_register_value(
+ 		PMIC_FG_N_CHARGE_LTH_31_16, (carReg & 0xffff0000) >> 16);
+ 
+-	bm_err("car:%d carR:%lld r:%lld current:low:0x%x high:0x%x target:low:0x%x high:0x%x",
++	bm_info("car:%d carR:%lld r:%lld current:low:0x%x high:0x%x target:low:0x%x high:0x%x",
+ 		threshold, car, carReg,
+ 		pmic_get_register_value(PMIC_FG_NCAR_15_00),
+ 		pmic_get_register_value(PMIC_FG_NCAR_31_16),
+@@ -3176,7 +3176,7 @@ int nafg_check_corner(struct gauge_device *gauge_dev)
+ 		g_nag_corner = 0;
+ 
+ 
+-	bm_err("%s:corner:%d nag_vbat:%d nag_zcv:%d get_c_dltv_mv:%d setto_cdltv_thr_mv:%d, diff:%d, RG[0x%x,0x%x]\n",
++	bm_info("%s:corner:%d nag_vbat:%d nag_zcv:%d get_c_dltv_mv:%d setto_cdltv_thr_mv:%d, diff:%d, RG[0x%x,0x%x]\n",
+ 		__func__, g_nag_corner, nag_vbat, nag_zcv, get_c_dltv_mv,
+ 		setto_cdltv_thr_mv, diff,
+ 		NAG_C_DLTV_value_H, NAG_C_DLTV_value);
+@@ -3257,7 +3257,7 @@ static int mt6359_parse_dt(struct mt6359_gauge *info, struct device *dev)
+ {
+ 	struct device_node *np = dev->of_node;
+ 
+-	bm_err("%s: starts\n", __func__);
++	bm_info("%s: starts\n", __func__);
+ 
+ 	if (!np) {
+ 		bm_err("%s: no device node\n", __func__);
+@@ -3279,7 +3279,7 @@ static int mt6359_gauge_probe(struct platform_device *pdev)
+ 	int ret = 0;
+ 	struct mt6359_gauge *info;
+ 
+-	bm_err("%s: starts\n", __func__);
++	bm_info("%s: starts\n", __func__);
+ 
+ 	info = devm_kzalloc(
+ 		&pdev->dev, sizeof(struct mt6359_gauge), GFP_KERNEL);
+diff --git a/drivers/misc/mediatek/pmic/mt6359/v1/pmic_auxadc.c b/drivers/misc/mediatek/pmic/mt6359/v1/pmic_auxadc.c
+index f027791da..708ddb667 100644
+--- a/drivers/misc/mediatek/pmic/mt6359/v1/pmic_auxadc.c
++++ b/drivers/misc/mediatek/pmic/mt6359/v1/pmic_auxadc.c
+@@ -198,7 +198,7 @@ static int wk_bat_temp_dbg(int bat_temp_prev, int bat_temp)
+ 	unsigned short i;
+ 
+ 	vbif28 = auxadc_priv_read_channel(pmic_auxadc_dev, AUXADC_VBIF);
+-	pr_notice("BAT_TEMP_PREV:%d,BAT_TEMP:%d,VBIF28:%d\n",
++	pr_debug("BAT_TEMP_PREV:%d,BAT_TEMP:%d,VBIF28:%d\n",
+ 		bat_temp_prev, bat_temp, vbif28);
+ 	if (bat_temp < 200 || abs(bat_temp_prev - bat_temp) > 100) {
+ 		wk_auxadc_dbg_dump();
+@@ -208,7 +208,7 @@ static int wk_bat_temp_dbg(int bat_temp_prev, int bat_temp)
+ 							 AUXADC_BAT_TEMP);
+ 		}
+ 		bat_temp_new = bat_temp_filter(arr_bat_temp, 5);
+-		pr_notice("%d,%d,%d,%d,%d, BAT_TEMP_NEW:%d\n",
++		pr_debug("%d,%d,%d,%d,%d, BAT_TEMP_NEW:%d\n",
+ 			arr_bat_temp[0], arr_bat_temp[1], arr_bat_temp[2],
+ 			arr_bat_temp[3], arr_bat_temp[4], bat_temp_new);
+ 		/* Reset AuxADC to observe VBAT/IBAT/BAT_TEMP */
+@@ -223,7 +223,7 @@ static int wk_bat_temp_dbg(int bat_temp_prev, int bat_temp)
+ 				  vbat, arr_bat_temp[i]);
+ 		}
+ 		bat_temp_new = bat_temp_filter(arr_bat_temp, 5);
+-		pr_notice("Final BAT_TEMP_NEW:%d\n", bat_temp_new);
++		pr_debug("Final BAT_TEMP_NEW:%d\n", bat_temp_new);
+ 	}
+ 	return bat_temp_new;
+ }
+@@ -277,26 +277,26 @@ static void mdrt_reg_dump(void)
+ #ifdef CONFIG_MTK_PMIC_WRAP_HAL
+ 	pwrap_dump_all_register();
+ #endif
+-	pr_notice("AUXADC_ADC15 = 0x%x\n",
++	pr_debug("AUXADC_ADC15 = 0x%x\n",
+ 		upmu_get_reg_value(MT6359_AUXADC_ADC15));
+-	pr_notice("AUXADC_ADC16 = 0x%x\n",
++	pr_debug("AUXADC_ADC16 = 0x%x\n",
+ 		upmu_get_reg_value(MT6359_AUXADC_ADC16));
+-	pr_notice("AUXADC_ADC17 = 0x%x\n",
++	pr_debug("AUXADC_ADC17 = 0x%x\n",
+ 		upmu_get_reg_value(MT6359_AUXADC_ADC17));
+-	pr_notice("AUXADC_MDRT_0 = 0x%x\n",
++	pr_debug("AUXADC_MDRT_0 = 0x%x\n",
+ 		upmu_get_reg_value(MT6359_AUXADC_MDRT_0));
+-	pr_notice("AUXADC_MDRT_1 = 0x%x\n",
++	pr_debug("AUXADC_MDRT_1 = 0x%x\n",
+ 		upmu_get_reg_value(MT6359_AUXADC_MDRT_1));
+-	pr_notice("AUXADC_MDRT_2 = 0x%x\n",
++	pr_debug("AUXADC_MDRT_2 = 0x%x\n",
+ 		upmu_get_reg_value(MT6359_AUXADC_MDRT_2));
+-	pr_notice("AUXADC_MDRT_3 = 0x%x\n",
++	pr_debug("AUXADC_MDRT_3 = 0x%x\n",
+ 		upmu_get_reg_value(MT6359_AUXADC_MDRT_3));
+-	pr_notice("AUXADC_MDRT_4 = 0x%x\n",
++	pr_debug("AUXADC_MDRT_4 = 0x%x\n",
+ 		upmu_get_reg_value(MT6359_AUXADC_MDRT_4));
+-	pr_notice("AUXADC_MDRT_5 = 0x%x\n",
++	pr_debug("AUXADC_MDRT_5 = 0x%x\n",
+ 		upmu_get_reg_value(MT6359_AUXADC_MDRT_5));
+ 	/*--AUXADC CLK--*/
+-	pr_notice("RG_AUXADC_CK_PDN = 0x%x, RG_AUXADC_CK_PDN_HWEN = 0x%x\n",
++	pr_debug("RG_AUXADC_CK_PDN = 0x%x, RG_AUXADC_CK_PDN_HWEN = 0x%x\n",
+ 		pmic_get_register_value(PMIC_RG_AUXADC_CK_PDN),
+ 		pmic_get_register_value(PMIC_RG_AUXADC_CK_PDN_HWEN));
+ }
+@@ -318,7 +318,7 @@ void mdrt_monitor(void)
+ 	mdrt_timestamp = mdrt_timestamp_cur;
+ 
+ 	temp_mdrt_adc = pmic_get_register_value(PMIC_AUXADC_ADC_OUT_MDRT);
+-	pr_notice("[MDRT_ADC] OLD = 0x%x, NOW = 0x%x, CNT = %d\n",
++	pr_debug("[MDRT_ADC] OLD = 0x%x, NOW = 0x%x, CNT = %d\n",
+ 		mdrt_adc, temp_mdrt_adc, mdrt_cnt);
+ 
+ 	if (temp_mdrt_adc != mdrt_adc) {
+@@ -381,7 +381,7 @@ static int mdrt_kthread(void *x)
+ 					 &rdy_time, &temp_mdrt_adc);
+ 
+ 			if (polling_cnt % 20 == 0) {
+-				pr_notice("[MDRT_ADC] trig_prd=%d, rdy_time=%d, MDRT_OUT=%d\n"
++				pr_debug("[MDRT_ADC] trig_prd=%d, rdy_time=%d, MDRT_OUT=%d\n"
+ 					, trig_prd, rdy_time,
+ 					temp_mdrt_adc);
+ 			}
+@@ -547,10 +547,10 @@ static int auxadc_bat_temp_cali(int bat_temp, int precision_factor)
+ 		if (aee_count < 2)
+ 			aee_kernel_warning("PMIC AUXADC:BAT_TEMP", "BAT_TEMP");
+ #endif
+-		pr_notice("PMIC AUXADC BAT_TEMP aee_count=%d\n", aee_count);
++		pr_debug("PMIC AUXADC BAT_TEMP aee_count=%d\n", aee_count);
+ #endif
+ 		aee_count++;
+-	} else if (dbg_count % 50 == 0) {
++	} else if (!IS_ENABLED(CONFIG_SULTAN_NO_LOGS) && dbg_count % 50 == 0) {
+ 		/* dump debug log in normal case */
+ 		wk_bat_temp_dbg(bat_temp_prev, bat_temp);
+ 	}
+diff --git a/drivers/misc/mediatek/pmic/mt6359/v1/pmic_throttling_dlpt.c b/drivers/misc/mediatek/pmic/mt6359/v1/pmic_throttling_dlpt.c
+index 368ca1651..68dda9501 100644
+--- a/drivers/misc/mediatek/pmic/mt6359/v1/pmic_throttling_dlpt.c
++++ b/drivers/misc/mediatek/pmic/mt6359/v1/pmic_throttling_dlpt.c
+@@ -126,7 +126,7 @@ void register_low_battery_notify(
+ 
+ 	lbcb_tb[(unsigned int)prio_val].lbcb = low_battery_callback;
+ 
+-	pr_info("[%s] prio_val=%d\n", __func__, prio_val);
++	pr_debug("[%s] prio_val=%d\n", __func__, prio_val);
+ }
+ 
+ /* Battery voltage near ~30% SoC on a worn cell oscillates across
+@@ -342,7 +342,7 @@ void register_battery_oc_notify(
+ 
+ 	occb_tb[(unsigned int)prio_val].occb = battery_oc_callback;
+ 
+-	pr_info("[%s] prio_val=%d\n", __func__, prio_val);
++	pr_debug("[%s] prio_val=%d\n", __func__, prio_val);
+ }
+ 
+ void exec_battery_oc_callback(enum BATTERY_OC_LEVEL_TAG battery_oc_level)
+@@ -511,7 +511,7 @@ void register_battery_percent_notify(
+ 
+ 	bpcb_tb[(unsigned int)prio_val].bpcb = battery_percent_callback;
+ 
+-	pr_info("[%s] prio_val=%d\n", __func__, prio_val);
++	pr_debug("[%s] prio_val=%d\n", __func__, prio_val);
+ 
+ 	if ((g_battery_percent_stop == 0) && (g_battery_percent_level == 1)) {
+ #ifdef DISABLE_DLPT_FEATURE
+@@ -702,7 +702,7 @@ int do_ptim_internal(bool isSuspend, unsigned int *bat,
+ #else
+ 	*cur = 0;
+ #endif
+-	pr_info("%s: bat %d cur %d\n", __func__, *bat, *cur);
++	pr_debug("%s: bat %d cur %d\n", __func__, *bat, *cur);
+ 
+ 	return ret;
+ }
+@@ -826,7 +826,7 @@ void register_dlpt_notify(
+ 
+ 	dlpt_cb_tb[(unsigned int)prio_val].dlpt_cb = dlpt_callback;
+ 
+-	pr_info("[%s] prio_val=%d\n", __func__, prio_val);
++	pr_debug("[%s] prio_val=%d\n", __func__, prio_val);
+ 
+ 	if ((g_dlpt_stop == 0) && (g_dlpt_val != 0)) {
+ 		pr_notice("[%s] dlpt happen\n", __func__);
+@@ -1051,7 +1051,7 @@ int get_dlpt_imix(void)
+ 				/ 10;
+ 
+ #if (CONFIG_MTK_GAUGE_VERSION == 30)
+-	pr_info("[%s] %d,%d,%d,%d,%d,%d,%d\n", __func__,
++	pr_debug("[%s] %d,%d,%d,%d,%d,%d,%d\n", __func__,
+ 		volt_avg, curr_avg, g_lbatInt1, ptim_rac_val_avg, imix,
+ 		battery_get_soc(), battery_get_uisoc());
+ #endif
+diff --git a/drivers/misc/mediatek/pmic/mt6360/pmu/mt6360_pmu_chg_begonia.c b/drivers/misc/mediatek/pmic/mt6360/pmu/mt6360_pmu_chg_begonia.c
+index 0ef33a602..2adb924db 100644
+--- a/drivers/misc/mediatek/pmic/mt6360/pmu/mt6360_pmu_chg_begonia.c
++++ b/drivers/misc/mediatek/pmic/mt6360/pmu/mt6360_pmu_chg_begonia.c
+@@ -1909,7 +1909,7 @@ static irqreturn_t mt6360_pmu_chg_treg_evt_handler(int irq, void *data)
+ 	struct mt6360_pmu_chg_info *mpci = data;
+ 	int ret = 0;
+ 
+-	dev_err(mpci->dev, "%s\n", __func__);
++	dev_dbg(mpci->dev, "%s\n", __func__);
+ 	ret = mt6360_pmu_reg_read(mpci->mpi, MT6360_PMU_CHG_STAT1);
+ 	if (ret < 0)
+ 		return ret;
+diff --git a/drivers/misc/mediatek/sched/sched_avg.c b/drivers/misc/mediatek/sched/sched_avg.c
+index 625634d1a..92286684e 100644
+--- a/drivers/misc/mediatek/sched/sched_avg.c
++++ b/drivers/misc/mediatek/sched/sched_avg.c
+@@ -327,7 +327,7 @@ int sched_get_nr_running_avg(int *avg, int *iowait_avg)
+ 	if (!diff)
+ 		return 0;
+ 	if (diff < 0)
+-		printk_deferred("[%s] time last:%llu curr:%llu ",
++		printk_deferred(KERN_DEBUG "[%s] time last:%llu curr:%llu ",
+ 		__func__, last_get_time, curr_time);
+ 
+ 	old_lgt = last_get_time;
+@@ -360,7 +360,7 @@ int sched_get_nr_running_avg(int *avg, int *iowait_avg)
+ 	if (clk_faulty) {
+ 		*avg = 0;
+ 		*iowait_avg = 0;
+-		printk_deferred("[%s] **** CPU (0x%08x)clock may unstable !!\n",
++		printk_deferred(KERN_WARNING "[%s] **** CPU (0x%08x)clock may unstable !!\n",
+ 		__func__, cpumask);
+ 		return 0;
+ 	}
+@@ -369,13 +369,13 @@ int sched_get_nr_running_avg(int *avg, int *iowait_avg)
+ 	*iowait_avg = (int)div64_u64(tmp_iowait * 100, (u64) diff);
+ 
+ 	if (unlikely(*avg < 0)) {
+-		printk_deferred("[%s] avg:%d(%llu/%lld), time last:%llu curr:%llu ",
++		printk_deferred(KERN_DEBUG "[%s] avg:%d(%llu/%lld), time last:%llu curr:%llu ",
+ 		__func__,
+ 		*avg, tmp_avg, diff, old_lgt, curr_time);
+ 		*avg = 0;
+ 	}
+ 	if (unlikely(*iowait_avg < 0)) {
+-		printk_deferred("[%s] iowait_avg:%d(%llu/%lld) time last:%llu curr:%llu ",
++		printk_deferred(KERN_DEBUG "[%s] iowait_avg:%d(%llu/%lld) time last:%llu curr:%llu ",
+ 		__func__,
+ 		*iowait_avg, tmp_iowait, diff, old_lgt, curr_time);
+ 		*iowait_avg = 0;
+@@ -396,18 +396,20 @@ int reset_heavy_task_stats(int cpu)
+ 	spin_lock_irqsave(&per_cpu(nr_heavy_lock, cpu), flags);
+ 	nr_heavy_tasks = per_cpu(nr_heavy, cpu);
+ 	if (nr_heavy_tasks) {
+-		printk_deferred(
+-		"[heavy_task] %s: nr_heavy_tasks=%d in cpu%d\n", __func__,
+-		nr_heavy_tasks, cpu);
++		if (!IS_ENABLED(CONFIG_SULTAN_NO_LOGS))
++			printk_deferred(
++			KERN_DEBUG "[heavy_task] %s: nr_heavy_tasks=%d in cpu%d\n",
++			__func__, nr_heavy_tasks, cpu);
+ 		per_cpu(nr_heavy, cpu) = 0;
+ 	}
+ 	if (cpu_overutil->nr_overutil_l != 0 ||
+ 		cpu_overutil->nr_overutil_h != 0) {
+-		printk_deferred(
+-			"[over-utiled task] %s: nr_overutil_l=%d nr_overutil_h=%d\n",
+-			__func__,
+-			cpu_overutil->nr_overutil_l,
+-			cpu_overutil->nr_overutil_h);
++		if (!IS_ENABLED(CONFIG_SULTAN_NO_LOGS))
++			printk_deferred(
++				KERN_DEBUG "[over-utiled task] %s: nr_overutil_l=%d nr_overutil_h=%d\n",
++				__func__,
++				cpu_overutil->nr_overutil_l,
++				cpu_overutil->nr_overutil_h);
+ 
+ 		nr_overutil_l = cpu_overutil->nr_overutil_l;
+ 		nr_overutil_h = cpu_overutil->nr_overutil_h;
+@@ -506,7 +508,7 @@ void overutil_thresh_chg_notify(void)
+ 					overutil_threshold)/100;
+ 			cpu_overutil->overutil_thresh_h = INT_MAX;
+ 		} else
+-			printk_deferred("%s: cid=%d is out of nr=%d\n",
++			printk_deferred(KERN_DEBUG "%s: cid=%d is out of nr=%d\n",
+ 			__func__,
+ 			cid, cluster_nr);
+ 		spin_unlock(&per_cpu(nr_heavy_lock, cpu)); /* heavy-unlock */
+@@ -572,7 +574,7 @@ int sched_get_nr_heavy_running_avg(int cluster_id, int *avg)
+ 	/* cluster_id  need reasonale. */
+ 	cluster_nr = arch_get_nr_clusters();
+ 	if (cluster_id < 0 || cluster_id >= cluster_nr) {
+-		printk_deferred("[%s] invalid cluster id %d\n",
++		printk_deferred(KERN_DEBUG "[%s] invalid cluster id %d\n",
+ 			__func__, cluster_id);
+ 		return -1;
+ 	}
+@@ -1135,7 +1137,8 @@ static int init_heavy_tlb(void)
+ #else
+ 		int overutil_threshold = 1024;
+ #endif
+-		printk_deferred("%s start.\n", __func__);
++		if (!IS_ENABLED(CONFIG_SULTAN_NO_LOGS))
++			printk_deferred(KERN_DEBUG "%s start.\n", __func__);
+ 
+ 		gb_task_util = 0;
+ 		gb_task_pid = 0;
+@@ -1196,15 +1199,16 @@ static int init_heavy_tlb(void)
+ 					overutil_threshold)/100;
+ 				cpu_overutil->overutil_thresh_h = INT_MAX;
+ 			} else
+-				printk_deferred("%s: cid=%d is out of nr=%d\n",
++				printk_deferred(KERN_DEBUG "%s: cid=%d is out of nr=%d\n",
+ 					__func__, cid, cluster_nr);
+ 
+-			printk_deferred("%s: cpu=%d thresh_l=%d thresh_h=%d max_capaicy=%lu\n",
+-				__func__, tmp_cpu,
+-				cpu_overutil->overutil_thresh_l,
+-				cpu_overutil->overutil_thresh_h,
+-				(unsigned long int)
+-				cluster_heavy_tbl[cid].max_capacity);
++			if (!IS_ENABLED(CONFIG_SULTAN_NO_LOGS))
++				printk_deferred(KERN_DEBUG "%s: cpu=%d thresh_l=%d thresh_h=%d max_capaicy=%lu\n",
++					__func__, tmp_cpu,
++					cpu_overutil->overutil_thresh_l,
++					cpu_overutil->overutil_thresh_h,
++					(unsigned long int)
++					cluster_heavy_tbl[cid].max_capacity);
+ 		}
+ 
+ 		init_heavy = 1;
+diff --git a/drivers/misc/mediatek/sched/sched_ctl.c b/drivers/misc/mediatek/sched/sched_ctl.c
+index 01c926821..029e3e9fc 100644
+--- a/drivers/misc/mediatek/sched/sched_ctl.c
++++ b/drivers/misc/mediatek/sched/sched_ctl.c
+@@ -720,8 +720,9 @@ int set_sched_boost(unsigned int val)
+ 		else if (val == SCHED_FG_BOOST)
+ 			sched_set_boost_fg();
+ 	}
+-	printk_deferred("[name:sched_boost&] sched boost: set %d\n",
+-			sched_boost_type);
++	if (!IS_ENABLED(CONFIG_SULTAN_NO_LOGS))
++		printk_deferred(KERN_DEBUG "[name:sched_boost&] sched boost: set %d\n",
++				sched_boost_type);
+ 	mutex_unlock(&sched_boost_mutex);
+ 
+ 
+diff --git a/drivers/misc/mediatek/selinux_warning/mtk_selinux_warning.c b/drivers/misc/mediatek/selinux_warning/mtk_selinux_warning.c
+index 043175bdf..343d151d9 100644
+--- a/drivers/misc/mediatek/selinux_warning/mtk_selinux_warning.c
++++ b/drivers/misc/mediatek/selinux_warning/mtk_selinux_warning.c
+@@ -284,6 +284,9 @@ static char *mtk_get_process(char *in)
+ 
+ void mtk_audit_hook(char *data)
+ {
++	if (IS_ENABLED(CONFIG_SULTAN_DEBLOAT))
++		return;
++
+ #ifdef SCONTEXT_FILTER
+ 	char scontext[AEE_FILTER_LEN] = { '\0' };
+ 	char *pname = scontext;
+diff --git a/drivers/misc/mediatek/typec/tcpc_begonia/inc/pd_dbg_info.h b/drivers/misc/mediatek/typec/tcpc_begonia/inc/pd_dbg_info.h
+index e3f1889b8..0d8fa60eb 100644
+--- a/drivers/misc/mediatek/typec/tcpc_begonia/inc/pd_dbg_info.h
++++ b/drivers/misc/mediatek/typec/tcpc_begonia/inc/pd_dbg_info.h
+@@ -19,7 +19,7 @@
+ #include <linux/module.h>
+ #include "tcpci_config.h"
+ 
+-#ifdef CONFIG_PD_DBG_INFO
++#if defined(CONFIG_PD_DBG_INFO) && !defined(CONFIG_SULTAN_NO_LOGS)
+ extern int pd_dbg_info(const char *fmt, ...);
+ extern void pd_dbg_info_lock(void);
+ extern void pd_dbg_info_unlock(void);
+@@ -30,6 +30,6 @@ static inline int pd_dbg_info(const char *fmt, ...)
+ }
+ static inline void pd_dbg_info_lock(void) {}
+ static inline void pd_dbg_info_unlock(void) {}
+-#endif	/* CONFIG_PD_DBG_INFO */
++#endif	/* CONFIG_PD_DBG_INFO && !CONFIG_SULTAN_NO_LOGS */
+ 
+ #endif /* PD_DBG_INFO_H_INCLUDED */
+diff --git a/drivers/misc/mediatek/typec/tcpc_begonia/inc/tcpci_core.h b/drivers/misc/mediatek/typec/tcpc_begonia/inc/tcpci_core.h
+index f1a2fc7fb..0f3de976f 100644
+--- a/drivers/misc/mediatek/typec/tcpc_begonia/inc/tcpci_core.h
++++ b/drivers/misc/mediatek/typec/tcpc_begonia/inc/tcpci_core.h
+@@ -502,11 +502,13 @@ struct tcpc_device {
+ 
+ #define to_tcpc_device(obj) container_of(obj, struct tcpc_device, dev)
+ 
+-#ifdef CONFIG_PD_DBG_INFO
++#if defined(CONFIG_PD_DBG_INFO) && !defined(CONFIG_SULTAN_NO_LOGS)
+ #define RT_DBG_INFO	pd_dbg_info
++#elif defined(CONFIG_SULTAN_NO_LOGS)
++#define RT_DBG_INFO	no_printk
+ #else
+ #define RT_DBG_INFO	pr_info
+-#endif /* CONFIG_PD_DBG_INFO */
++#endif /* CONFIG_PD_DBG_INFO && !CONFIG_SULTAN_NO_LOGS */
+ 
+ #if TYPEC_DBG_ENABLE
+ #define TYPEC_DBG(format, args...)		\
+@@ -550,11 +552,19 @@ struct tcpc_device {
+ #define TCPC_DBG2(format, args...)
+ #endif /* TCPC_DBG2_ENABLE */
+ 
++#ifdef CONFIG_SULTAN_NO_LOGS
++#define TCPC_ERR(format, args...)	\
++	pr_err(CONFIG_TCPC_DBG_PRESTR "TCPC-ERR:" format, ##args)
++
++#define DP_ERR(format, args...)	\
++	pr_err(CONFIG_TCPC_DBG_PRESTR "DP-ERR:" format, ##args)
++#else
+ #define TCPC_ERR(format, args...)	\
+ 	RT_DBG_INFO(CONFIG_TCPC_DBG_PRESTR "TCPC-ERR:" format, ##args)
+ 
+ #define DP_ERR(format, args...)	\
+ 	RT_DBG_INFO(CONFIG_TCPC_DBG_PRESTR "DP-ERR:" format, ##args)
++#endif
+ 
+ #if DPM_INFO_ENABLE
+ #define DPM_INFO(format, args...)	\
+@@ -578,8 +588,13 @@ struct tcpc_device {
+ #endif /* DPM_DBG_ENABLE */
+ 
+ #if PD_ERR_ENABLE
++#ifdef CONFIG_SULTAN_NO_LOGS
++#define PD_ERR(format, args...) \
++	pr_err(CONFIG_TCPC_DBG_PRESTR "PD-ERR:" format, ##args)
++#else
+ #define PD_ERR(format, args...) \
+ 	RT_DBG_INFO(CONFIG_TCPC_DBG_PRESTR "PD-ERR:" format, ##args)
++#endif
+ #else
+ #define PD_ERR(format, args...)
+ #endif /* PD_ERR_ENABLE */
+diff --git a/drivers/misc/mediatek/typec/tcpc_begonia/pd_dbg_info.c b/drivers/misc/mediatek/typec/tcpc_begonia/pd_dbg_info.c
+index 011a60d13..5b99dd279 100644
+--- a/drivers/misc/mediatek/typec/tcpc_begonia/pd_dbg_info.c
++++ b/drivers/misc/mediatek/typec/tcpc_begonia/pd_dbg_info.c
+@@ -23,7 +23,7 @@
+ #include <linux/kthread.h>
+ #include "inc/pd_dbg_info.h"
+ 
+-#ifdef CONFIG_PD_DBG_INFO
++#if defined(CONFIG_PD_DBG_INFO) && !defined(CONFIG_SULTAN_NO_LOGS)
+ 
+ #define PD_INFO_BUF_SIZE	(2048*256)
+ #define MSG_POLLING_MS		20
+@@ -169,4 +169,4 @@ MODULE_DESCRIPTION("PD Debug Info Module");
+ MODULE_AUTHOR("Patrick Chang <patrick_chang@richtek.com>");
+ MODULE_LICENSE("GPL");
+ 
+-#endif	/* CONFIG_PD_DBG_INFO */
++#endif	/* CONFIG_PD_DBG_INFO && !CONFIG_SULTAN_NO_LOGS */
+diff --git a/drivers/misc/mediatek/typec/tcpc_begonia/pd_dpm_core.c b/drivers/misc/mediatek/typec/tcpc_begonia/pd_dpm_core.c
+index d9cbb44a8..ebbc2f13d 100644
+--- a/drivers/misc/mediatek/typec/tcpc_begonia/pd_dpm_core.c
++++ b/drivers/misc/mediatek/typec/tcpc_begonia/pd_dpm_core.c
+@@ -468,7 +468,7 @@ int pd_dpm_update_tcp_request(struct pd_port *pd_port,
+ 	struct pd_port_power_caps *src_cap = &pd_port->pe_data.remote_src_cap;
+ 	uint32_t snk_pdo = PDO_FIXED(pd_req->mv, pd_req->ma, 0);
+ 
+-	pr_err("%s: snk mv = %d, ma = %d\n", __func__, pd_req->mv, pd_req->ma);
++	DPM_INFO("snk mv = %d, ma = %d\n", pd_req->mv, pd_req->ma);
+ 	memset(&req_info, 0, sizeof(struct dpm_rdo_info_t));
+ 
+ 	DPM_DBG("charging_policy=0x%X\r\n", charging_policy);
+diff --git a/drivers/misc/mediatek/typec/tcpc_begonia/tcpc_mt6360.c b/drivers/misc/mediatek/typec/tcpc_begonia/tcpc_mt6360.c
+index 624cb8e91..52cb8fa28 100644
+--- a/drivers/misc/mediatek/typec/tcpc_begonia/tcpc_mt6360.c
++++ b/drivers/misc/mediatek/typec/tcpc_begonia/tcpc_mt6360.c
+@@ -2373,7 +2373,7 @@ static int mt6360_parse_dt(struct mt6360_chip *chip, struct device *dev,
+  * If your platform cannot not pass this check function, please config
+  * PD_DBG_INFO, this will provide the threaded debug message for you.
+  */
+-#if TCPC_ENABLE_ANYMSG
++#if TCPC_ENABLE_ANYMSG && !defined(CONFIG_SULTAN_NO_LOGS)
+ static void check_printk_performance(void)
+ {
+ 	int i;
+@@ -2574,9 +2574,9 @@ static int mt6360_i2c_probe(struct i2c_client *client,
+ 	if (chip_id < 0)
+ 		return chip_id;
+ 
+-#if TCPC_ENABLE_ANYMSG
++#if TCPC_ENABLE_ANYMSG && !defined(CONFIG_SULTAN_NO_LOGS)
+ 	check_printk_performance();
+-#endif /* TCPC_ENABLE_ANYMSG */
++#endif /* TCPC_ENABLE_ANYMSG && !CONFIG_SULTAN_NO_LOGS */
+ 
+ 	chip = devm_kzalloc(&client->dev, sizeof(*chip), GFP_KERNEL);
+ 	if (!chip)
+diff --git a/drivers/misc/mediatek/typec/tcpc_begonia/tcpm.c b/drivers/misc/mediatek/typec/tcpc_begonia/tcpm.c
+index 101d0a428..d52f05915 100644
+--- a/drivers/misc/mediatek/typec/tcpc_begonia/tcpm.c
++++ b/drivers/misc/mediatek/typec/tcpc_begonia/tcpm.c
+@@ -295,7 +295,7 @@ bool tcpm_check_wireless_vidpid(uint32_t *payload)
+ {
+ 	uint32_t vid, pid, idmask = 0xffff;
+ 
+-		pr_err("%s, 0x%02x, 0x%02x, 0x%02x, 0x%02x\r\n",
++		pr_debug("%s, 0x%02x, 0x%02x, 0x%02x, 0x%02x\r\n",
+ 				__func__, payload[0], payload[1], payload[2], payload[3]);
+ 
+ 		/* payload[0] b[15:0] is USB vid */
+diff --git a/drivers/power/supply/mediatek/battery_begonia/mtk_battery.c b/drivers/power/supply/mediatek/battery_begonia/mtk_battery.c
+index 1cd3c91a5..113e93151 100644
+--- a/drivers/power/supply/mediatek/battery_begonia/mtk_battery.c
++++ b/drivers/power/supply/mediatek/battery_begonia/mtk_battery.c
+@@ -700,7 +700,7 @@ void battery_update(struct battery_data *bat_data)
+ 		bat_data->BAT_STATUS != POWER_SUPPLY_STATUS_DISCHARGING &&
+ 		bat_data->CHG_FULL_STATUS == true) {
+ 		bat_data->BAT_STATUS = POWER_SUPPLY_STATUS_FULL;
+-		bm_err("battery_update set FULL! ui:%d chr:%d %d\n",
++		bm_info("battery_update set FULL! ui:%d chr:%d %d\n",
+ 			bat_data->BAT_CAPACITY, upmu_get_rgs_chrdet(), bat_data->BAT_STATUS);
+ 
+ 		bm_debug("battery_update status: ui:%d chr:%d status%d\n",
+@@ -1283,7 +1283,7 @@ static ssize_t proc_write(
+ 		return -EFAULT;
+ 	}
+ 
+-	bm_err("%s success %d\n",
++	bm_info("%s success %d\n",
+ 		__func__, cmd);
+ 	return count;
+ }
+@@ -1319,7 +1319,7 @@ static ssize_t show_Battery_Temperature(
+ 	struct device *dev, struct device_attribute *attr,
+ 					       char *buf)
+ {
+-	bm_err("%s: %d %d\n",
++	bm_info("%s: %d %d\n",
+ 		__func__,
+ 		battery_main.BAT_batt_temp, gm.fixed_bat_tmp);
+ 	return sprintf(buf, "%d\n", gm.fixed_bat_tmp);
+@@ -1345,7 +1345,7 @@ static ssize_t store_Battery_Temperature(
+ 			wakeup_fg_algo(FG_INTR_BAT_TMP_HT);
+ 		}
+ 		battery_main.BAT_batt_temp = force_get_tbat(true);
+-		bm_err(
++		bm_info(
+ 			"%s: fixed_bat_tmp:%d ,tmp:%d!\n",
+ 			__func__,
+ 			temp, battery_main.BAT_batt_temp);
+@@ -1363,7 +1363,7 @@ static ssize_t show_UI_SOC(
+ 	struct device *dev, struct device_attribute *attr,
+ 					       char *buf)
+ {
+-	bm_err("%s: %d %d\n",
++	bm_info("%s: %d %d\n",
+ 		__func__,
+ 		gm.ui_soc, gm.fixed_uisoc);
+ 	return sprintf(buf, "%d\n", gm.fixed_uisoc);
+@@ -1976,7 +1976,7 @@ int wakeup_fg_algo(unsigned int flow_state)
+ 	update_fg_dbg_tool_value();
+ 
+ 	if (gm.disableGM30) {
+-		bm_err("FG daemon is disabled\n");
++		bm_info("FG daemon is disabled\n");
+ 		return -1;
+ 	}
+ 
+@@ -2030,7 +2030,7 @@ int wakeup_fg_algo_cmd(unsigned int flow_state, int cmd, int para1)
+ 	update_fg_dbg_tool_value();
+ 
+ 	if (gm.disableGM30) {
+-		bm_err("FG daemon is disabled\n");
++		bm_info("FG daemon is disabled\n");
+ 		return -1;
+ 	}
+ 
+@@ -2087,7 +2087,7 @@ int wakeup_fg_algo_atomic(unsigned int flow_state)
+ 	update_fg_dbg_tool_value();
+ 
+ 	if (gm.disableGM30) {
+-		bm_err("FG daemon is disabled\n");
++		bm_info("FG daemon is disabled\n");
+ 		return -1;
+ 	}
+ 
+@@ -4228,7 +4228,7 @@ static int __init battery_probe(struct platform_device *dev)
+ 		ret = PTR_ERR(battery_main.psy);
+ 		return ret;
+ 	}
+-	bm_err("[BAT_probe] power_supply_register Battery Success !!\n");
++	bm_info("[BAT_probe] power_supply_register Battery Success !!\n");
+ #endif
+ 
+ 	bms_main.psy =
+@@ -4239,7 +4239,7 @@ static int __init battery_probe(struct platform_device *dev)
+ 		ret = PTR_ERR(bms_main.psy);
+ 		return ret;
+ 	}
+-	bm_err("[BAT_probe] power_supply_register BMS Success !!\n");
++	bm_info("[BAT_probe] power_supply_register BMS Success !!\n");
+ 
+ 	ret = device_create_file(&(dev->dev), &dev_attr_Battery_Temperature);
+ 	ret = device_create_file(&(dev->dev), &dev_attr_UI_SOC);
+@@ -4278,12 +4278,12 @@ static int __init battery_probe(struct platform_device *dev)
+ 			bat_node, "atag,fg_swocv_v",
+ 			&fg_swocv_v_len);
+ 	if (fg_swocv_v == NULL) {
+-		bm_err(" fg_swocv_v == NULL len = %d\n", fg_swocv_v_len);
++		bm_info(" fg_swocv_v == NULL len = %d\n", fg_swocv_v_len);
+ 	} else {
+ 		snprintf(fg_swocv_v_tmp, (fg_swocv_v_len + 1),
+ 			"%s", fg_swocv_v);
+ 		ret = kstrtoint(fg_swocv_v_tmp, 10, &gm.ptim_lk_v);
+-		bm_err(" fg_swocv_v = %s len %d fg_swocv_v_tmp %s ptim_lk_v[%d]\n",
++		bm_info(" fg_swocv_v = %s len %d fg_swocv_v_tmp %s ptim_lk_v[%d]\n",
+ 			fg_swocv_v, fg_swocv_v_len,
+ 			fg_swocv_v_tmp, gm.ptim_lk_v);
+ 	}
+@@ -4292,14 +4292,14 @@ static int __init battery_probe(struct platform_device *dev)
+ 		fg_swocv_i = of_get_flat_dt_prop(
+ 		bat_node, "atag,fg_swocv_i", &fg_swocv_i_len);
+ 	if (fg_swocv_i == NULL) {
+-		bm_err(" fg_swocv_i == NULL len = %d\n", fg_swocv_i_len);
++		bm_info(" fg_swocv_i == NULL len = %d\n", fg_swocv_i_len);
+ 	} else {
+ 		snprintf(
+ 			fg_swocv_i_tmp, (fg_swocv_i_len + 1),
+ 			"%s", fg_swocv_i);
+ 		ret = kstrtoint(fg_swocv_i_tmp, 10, &gm.ptim_lk_i);
+ 
+-		bm_err(" fg_swocv_i = %s len %d fg_swocv_i_tmp %s ptim_lk_i[%d]\n",
++		bm_info(" fg_swocv_i = %s len %d fg_swocv_i_tmp %s ptim_lk_i[%d]\n",
+ 			fg_swocv_i, fg_swocv_i_len,
+ 			fg_swocv_i_tmp, gm.ptim_lk_i);
+ 	}
+@@ -4311,14 +4311,14 @@ static int __init battery_probe(struct platform_device *dev)
+ 				"atag,shutdown_time",
+ 				&shutdown_time_len);
+ 	if (shutdown_time == NULL) {
+-		bm_err(" shutdown_time == NULL len = %d\n", shutdown_time_len);
++		bm_info(" shutdown_time == NULL len = %d\n", shutdown_time_len);
+ 	} else {
+ 		snprintf(shutdown_time_tmp,
+ 			(shutdown_time_len + 1),
+ 			"%s", shutdown_time);
+ 		ret = kstrtoint(shutdown_time_tmp, 10, &gm.pl_shutdown_time);
+ 
+-		bm_err(" shutdown_time = %s len %d shutdown_time_tmp %s pl_shutdown_time[%d]\n",
++		bm_info(" shutdown_time = %s len %d shutdown_time_tmp %s pl_shutdown_time[%d]\n",
+ 			shutdown_time, shutdown_time_len,
+ 			shutdown_time_tmp, gm.pl_shutdown_time);
+ 	}
+@@ -4329,14 +4329,14 @@ static int __init battery_probe(struct platform_device *dev)
+ 			bat_node, "atag,boot_voltage",
+ 			&boot_voltage_len);
+ 	if (boot_voltage == NULL) {
+-		bm_err(" boot_voltage == NULL len = %d\n", boot_voltage_len);
++		bm_info(" boot_voltage == NULL len = %d\n", boot_voltage_len);
+ 	} else {
+ 		snprintf(
+ 			boot_voltage_tmp, (boot_voltage_len + 1),
+ 			"%s", boot_voltage);
+ 		ret = kstrtoint(boot_voltage_tmp, 10, &gm.pl_bat_vol);
+ 
+-		bm_err(
++		bm_info(
+ 			"boot_voltage=%s len %d boot_voltage_tmp %s pl_bat_vol[%d]\n",
+ 			boot_voltage, boot_voltage_len,
+ 			boot_voltage_tmp, gm.pl_bat_vol);
+@@ -4381,7 +4381,7 @@ void battery_shutdown(struct platform_device *dev)
+ 	}
+ 	gauge_dev_get_info(gm.gdev, GAUGE_SHUTDOWN_CAR, &verify_car);
+ 
+-	bm_err("******** %s!! car=[o:%d,new:%d,diff:%d v:%d]********\n",
++	bm_info("******** %s!! car=[o:%d,new:%d,diff:%d v:%d]********\n",
+ 		__func__,
+ 		gm.d_saved_car, fg_coulomb, shut_car_diff, verify_car);
+ 
+@@ -4390,7 +4390,7 @@ void battery_shutdown(struct platform_device *dev)
+ 
+ static int battery_suspend(struct platform_device *dev, pm_message_t state)
+ {
+-	bm_err("******** %s!! iavg=%d ***GM3 disable:%d %d %d %d tmp_intr:%d***\n",
++	bm_info("******** %s!! iavg=%d ***GM3 disable:%d %d %d %d tmp_intr:%d***\n",
+ 		__func__,
+ 		gm.hw_status.iavg_intr_flag,
+ 		gm.disableGM30,
+@@ -4417,7 +4417,7 @@ static int battery_suspend(struct platform_device *dev, pm_message_t state)
+ 
+ static int battery_resume(struct platform_device *dev)
+ {
+-	bm_err("******** %s!! iavg=%d ***GM3 disable:%d %d %d %d***\n",
++	bm_info("******** %s!! iavg=%d ***GM3 disable:%d %d %d %d***\n",
+ 		__func__,
+ 		gm.hw_status.iavg_intr_flag,
+ 		gm.disableGM30,
+@@ -4482,13 +4482,13 @@ static int __init battery_init(void)
+ 	int ret;
+ 
+ 	gm.daemo_nl_sk = netlink_kernel_create(&init_net, NETLINK_FGD, &cfg);
+-	bm_err("netlink_kernel_create protol= %d\n", NETLINK_FGD);
++	bm_info("netlink_kernel_create protol= %d\n", NETLINK_FGD);
+ 
+ 	if (gm.daemo_nl_sk == NULL) {
+ 		bm_err("netlink_kernel_create error\n");
+ 		return -1;
+ 	}
+-	bm_err("netlink_kernel_create ok\n");
++	bm_info("netlink_kernel_create ok\n");
+ 
+ #ifdef CONFIG_OF
+ 	/* register battery_device by DTS */
+@@ -4498,7 +4498,7 @@ static int __init battery_init(void)
+ 
+ 	ret = platform_driver_register(&battery_driver_probe);
+ 
+-	bm_err("[%s] Initialization : DONE\n",
++	bm_info("[%s] Initialization : DONE\n",
+ 		__func__);
+ 
+ 	return 0;
+diff --git a/drivers/power/supply/mediatek/battery_begonia/mtk_battery_core.c b/drivers/power/supply/mediatek/battery_begonia/mtk_battery_core.c
+index 3055293cc..b64bc7637 100644
+--- a/drivers/power/supply/mediatek/battery_begonia/mtk_battery_core.c
++++ b/drivers/power/supply/mediatek/battery_begonia/mtk_battery_core.c
+@@ -156,7 +156,7 @@ int gauge_reset_hw(void)
+ 	gm.bat_cycle_car = 0;
+ 	gm.log.car_diff += gauge_get_coulomb();
+ 
+-	bm_err("%s car:%d\n",
++	bm_info("%s car:%d\n",
+ 		__func__,
+ 		gauge_get_coulomb());
+ 
+@@ -177,7 +177,7 @@ int gauge_reset_ncar(void)
+ 	gauge_dev_reset_ncar(gm.gdev);
+ 	gm.bat_cycle_ncar = 0;
+ 
+-	bm_err("%s done, %d, version:%d\n",
++	bm_info("%s done, %d, version:%d\n",
+ 		__func__,
+ 		gm.bat_cycle_ncar, gauge_get_hw_version());
+ 
+@@ -375,13 +375,13 @@ void fgauge_get_profile_id(void)
+ 	if (!batterty_node)
+ 		bm_err("[%s] find battery node fail \n", __func__);
+ 	else
+-		bm_err("[%s] find battery node success \n", __func__);
++		bm_info("[%s] find battery node success \n", __func__);
+ 
+ 	battery_dev = of_find_device_by_node(batterty_node);
+ 	if (!battery_dev)
+ 		bm_err("[%s] find battery dev fail \n", __func__);
+ 	else
+-		bm_err("[%s] find battery dev success \n", __func__);
++		bm_info("[%s] find battery dev success \n", __func__);
+ 
+ 	channel = iio_channel_get(&(battery_dev->dev), "batteryID-channel");
+ 	if (IS_ERR(channel)) {
+@@ -389,7 +389,7 @@ void fgauge_get_profile_id(void)
+ 		bm_err("[%s] iio channel not found %d\n",
+ 		__func__, ret);
+ 	} else {
+-		bm_err("[%s] get channel success\n", __func__);
++		bm_info("[%s] get channel success\n", __func__);
+ 	}
+ 
+ 	if (channel)
+@@ -400,10 +400,10 @@ void fgauge_get_profile_id(void)
+ 	if (ret <= 0) {
+ 		bm_err("[%s] IIO channel read failed %d \n", __func__, ret);
+ 	} else {
+-		bm_err("[%s] auxadc_voltage is %d\n", __func__, auxadc_voltage);
++		bm_info("[%s] auxadc_voltage is %d\n", __func__, auxadc_voltage);
+ 		id_volt = auxadc_voltage * 1500 / 4096;
+ 		id_volt = id_volt * 1000;
+-		bm_err("[%s] battery_id_voltage is %d\n", __func__, id_volt);
++		bm_info("[%s] battery_id_voltage is %d\n", __func__, id_volt);
+ 	}
+ 
+ 	if ((sizeof(g_battery_id_voltage) /
+@@ -456,7 +456,7 @@ void fgauge_get_profile_id(void)
+ 	else
+ 		gm.battery_id = BATTERY_PROFILE_ID;
+ 
+-	bm_err("[%s]Battery id=(%d) en:%d,%d\n",
++	bm_info("[%s]Battery id=(%d) en:%d,%d\n",
+ 		__func__,
+ 		gm.battery_id, get_ec()->debug_bat_id_en,
+ 		get_ec()->debug_bat_id_value);
+@@ -686,7 +686,7 @@ void fg_custom_init_from_header(void)
+ #endif
+ 
+ 	if (gauge_get_hw_version() == GAUGE_HW_V2001) {
+-		bm_err("GAUGE_HW_V2001 disable nafg\n");
++		bm_info("GAUGE_HW_V2001 disable nafg\n");
+ 		fg_cust_data.disable_nafg = 1;
+ 	}
+ 
+@@ -700,7 +700,7 @@ void fg_custom_init_from_header(void)
+ 		fg_table_cust_data.active_table_number = 4;
+ #endif
+ 
+-	bm_err("fg active table:%d\n",
++	bm_info("fg active table:%d\n",
+ 		fg_table_cust_data.active_table_number);
+ 
+ 
+@@ -882,7 +882,7 @@ static void fg_custom_parse_table(const struct device_node *np,
+ 	saddles = fg_table_cust_data.fg_profile[0].size;
+ 	idx = 0;
+ 
+-	bm_err("%s: %s, %d, column:%d\n",
++	bm_info("%s: %s, %d, column:%d\n",
+ 		__func__,
+ 		node_srting, saddles, column);
+ 
+@@ -946,7 +946,7 @@ void fg_custom_init_from_dts(struct platform_device *dev)
+ 	fgauge_get_profile_id();
+ 	bat_id = gm.battery_id;
+ 
+-	bm_err("%s\n", __func__);
++	bm_info("%s\n", __func__);
+ 
+ 	fg_read_dts_val(np, "MULTI_BATTERY", &(multi_battery), 1);
+ 	fg_read_dts_val(np, "ACTIVE_TABLE", &(active_table), 1);
+@@ -1287,7 +1287,7 @@ void fg_custom_init_from_dts(struct platform_device *dev)
+ 		fg_table_cust_data.active_table_number = 4;
+ #endif
+ 
+-	bm_err("fg active table:%d\n",
++	bm_info("fg active table:%d\n",
+ 		fg_table_cust_data.active_table_number);
+ 
+ 
+@@ -1456,7 +1456,7 @@ int get_customized_d0_c_soc(int origin_d0_c_soc)
+ 	else
+ 		val = (origin_d0_c_soc + 0);
+ 
+-	bm_err("[%s] EC_en %d EC_value %d original %d val %d\n",
++	bm_info("[%s] EC_en %d EC_value %d original %d val %d\n",
+ 		__func__,
+ 		get_ec()->debug_d0_c_en, get_ec()->debug_d0_c_value,
+ 		origin_d0_c_soc, val);
+@@ -1473,7 +1473,7 @@ int get_customized_d0_v_soc(int origin_d0_v_soc)
+ 	else
+ 		val = (origin_d0_v_soc + 0);
+ 
+-	bm_err("[%s] EC_en %d EC_value %d original %d val %d\n",
++	bm_info("[%s] EC_en %d EC_value %d original %d val %d\n",
+ 		__func__,
+ 		get_ec()->debug_d0_v_en, get_ec()->debug_d0_v_value,
+ 		origin_d0_v_soc, val);
+@@ -1490,7 +1490,7 @@ int get_customized_uisoc(int origin_uisoc)
+ 	else
+ 		val = (origin_uisoc + 0);
+ 
+-	bm_err("[get_customized_d0_c_soc] EC_en %d EC_value %d original %d val %d\n",
++	bm_info("[get_customized_d0_c_soc] EC_en %d EC_value %d original %d val %d\n",
+ 		get_ec()->debug_uisoc_en, get_ec()->debug_uisoc_value,
+ 		origin_uisoc, val);
+ 
+@@ -1609,7 +1609,7 @@ void notify_fg_chr_full(void)
+ 	difftime = timespec_sub(now_time, gm.chr_full_handler_time);
+ 	if (now_time.tv_sec <= 10 || difftime.tv_sec >= 10) {
+ 		gm.chr_full_handler_time = now_time;
+-		bm_err("[fg_chr_full_int_handler]\n");
++		bm_info("[fg_chr_full_int_handler]\n");
+ 		wakeup_fg_algo(FG_INTR_CHR_FULL);
+ 		fg_int_event(gm.gdev, EVT_INT_CHR_FULL);
+ 	}
+@@ -1770,7 +1770,7 @@ void fg_bat_temp_int_sw_check(void)
+ 	if (gm.disableGM30)
+ 		return;
+ 
+-	bm_err(
++	bm_info(
+ 		"[%s] tmp %d lt %d ht %d\n",
+ 		__func__,
+ 		tmp, gm.fg_bat_tmp_lt,
+@@ -1804,7 +1804,7 @@ void fg_update_sw_low_battery_check(unsigned int thd)
+ 		return;
+ 
+ 	vbat = pmic_get_battery_voltage() * 10;
+-	bm_err("[%s]vbat:%d %d ht:%d %d lt:%d %d\n",
++	bm_info("[%s]vbat:%d %d ht:%d %d lt:%d %d\n",
+ 		__func__,
+ 		thd, vbat,
+ 		gm.sw_low_battery_ht_en,
+@@ -1865,7 +1865,7 @@ void fg_zcv_int_handler(void)
+ 	fg_coulomb = gauge_get_coulomb();
+ 	gauge_get_zcv_current(&zcv_intr_curr);
+ 	gauge_get_zcv(&zcv);
+-	bm_err("[%s] car:%d zcv_curr:%d zcv:%d, slp_cur_avg:%d\n",
++	bm_info("[%s] car:%d zcv_curr:%d zcv:%d, slp_cur_avg:%d\n",
+ 		__func__,
+ 		fg_coulomb, zcv_intr_curr, zcv,
+ 		fg_cust_data.sleep_current_avg);
+@@ -1904,7 +1904,7 @@ void fg_sw_bat_cycle_accu(void)
+ 	}
+ 
+ 	gauge_dev_get_hw_status(gm.gdev, &gm.hw_status, 0);
+-	bm_err("[%s]car[o:%d n:%d],diff_car:%d,ncar[o:%d n:%d hw:%d] thr %d\n",
++	bm_info("[%s]car[o:%d n:%d],diff_car:%d,ncar[o:%d n:%d hw:%d] thr %d\n",
+ 		__func__,
+ 		tmp_car, fg_coulomb, diff_car,
+ 		tmp_ncar, gm.bat_cycle_ncar, gm.gdev->fg_hw_info.ncar,
+@@ -1919,7 +1919,7 @@ void fg_sw_bat_cycle_accu(void)
+ 
+ 			gm.bat_cycle_ncar = 0;
+ 			wakeup_fg_algo(FG_INTR_BAT_CYCLE);
+-			bm_err("[fg_cycle_int_handler] ncar:%d thr:%d\n",
++			bm_info("[fg_cycle_int_handler] ncar:%d thr:%d\n",
+ 				tmp_ncar, tmp_thr);
+ 		}
+ 	}
+@@ -1947,7 +1947,7 @@ void fg_iavg_int_ht_handler(void)
+ 	gauge_enable_iavg_interrupt(false, 0, false, 0);
+ 	gauge_enable_interrupt(FG_IAVG_H_NO, 0);
+ 	gauge_enable_interrupt(FG_IAVG_L_NO, 0);
+-	bm_err("[FGADC_intr_end][%s] iavg_intr_flag %d\n",
++	bm_info("[FGADC_intr_end][%s] iavg_intr_flag %d\n",
+ 		__func__,
+ 		gm.hw_status.iavg_intr_flag);
+ 
+@@ -1967,7 +1967,7 @@ void fg_iavg_int_lt_handler(void)
+ 	gauge_enable_iavg_interrupt(false, 0, false, 0);
+ 	gauge_enable_interrupt(FG_IAVG_H_NO, 0);
+ 	gauge_enable_interrupt(FG_IAVG_L_NO, 0);
+-	bm_err("[FGADC_intr_end][%s] iavg_intr_flag %d\n",
++	bm_info("[FGADC_intr_end][%s] iavg_intr_flag %d\n",
+ 		__func__,
+ 		gm.hw_status.iavg_intr_flag);
+ 
+@@ -2081,7 +2081,7 @@ void fg_bat_temp_int_internal(void)
+ 		gauge_dev_enable_battery_tmp_ht_interrupt(
+ 			gm.gdev, true, fg_bat_new_ht);
+ 	}
+-	bm_err("[%s][FG_TEMP_INT] T[%d] V[%d %d] C[%d %d] h[%d %d]\n",
++	bm_info("[%s][FG_TEMP_INT] T[%d] V[%d %d] C[%d %d] h[%d %d]\n",
+ 		__func__,
+ 		tmp, gm.fg_bat_tmp_ht,
+ 		gm.fg_bat_tmp_lt, gm.fg_bat_tmp_c_ht,
+@@ -2098,7 +2098,7 @@ void fg_bat_temp_int_l_handler(void)
+ 	if (fg_interrupt_check() == false)
+ 		return;
+ 
+-	bm_err("[%s]\n", __func__);
++	bm_info("[%s]\n", __func__);
+ 	fg_bat_temp_int_internal();
+ }
+ 
+@@ -2107,7 +2107,7 @@ void fg_bat_temp_int_h_handler(void)
+ 	if (fg_interrupt_check() == false)
+ 		return;
+ 
+-	bm_err("[%s]\n", __func__);
++	bm_info("[%s]\n", __func__);
+ 	fg_bat_temp_int_internal();
+ }
+ 
+@@ -2139,11 +2139,13 @@ void fg_bat_plugout_int_handler(void)
+ 			__func__,
+ 			is_bat_exist, gm.plug_miss_count);
+ 
+-		for (i = 0 ; i < 20 ; i++)
+-			gauge_dev_dump(gm.gdev, NULL, 0);
++		if (!IS_ENABLED(CONFIG_SULTAN_DEBLOAT)) {
++			for (i = 0 ; i < 20 ; i++)
++				gauge_dev_dump(gm.gdev, NULL, 0);
+ 
+-		/* TODO debug purpose, remove it!!!!!! */
+-		aee_kernel_warning("GAUGE", "BAT_PLUGOUT error!\n");
++			/* TODO debug purpose, remove it!!!!!! */
++			aee_kernel_warning("GAUGE", "BAT_PLUGOUT error!\n");
++		}
+ 
+ 		if (gm.plug_miss_count >= 3) {
+ 			gauge_enable_interrupt(FG_BAT_PLUGOUT_NO, 0);
+@@ -2209,7 +2211,7 @@ void fg_nafg_int_handler(void)
+ 	gm.hw_status.sw_car_nafg_c_dltv = nafg_c_dltv;
+ 
+ 	gm3_log_dump_nafg(0);
+-	bm_err(
++	bm_info(
+ 		"[%s][fg_bat_nafg] [%d:%d:%d]\n",
+ 		__func__,
+ 		nafg_cnt, nafg_dltv, nafg_c_dltv);
+@@ -2241,7 +2243,7 @@ int fg_bat_int1_h_handler(struct gauge_consumer *consumer)
+ 	gauge_coulomb_start(&gm.coulomb_plus, gm.fg_bat_int1_gap);
+ 	gauge_coulomb_start(&gm.coulomb_minus, -gm.fg_bat_int1_gap);
+ 
+-	bm_err("[%s] car:%d ht:%d lt:%d gap:%d\n",
++	bm_info("[%s] car:%d ht:%d lt:%d gap:%d\n",
+ 		__func__,
+ 		fg_coulomb, gm.fg_bat_int1_ht,
+ 		gm.fg_bat_int1_lt, gm.fg_bat_int1_gap);
+@@ -2266,7 +2268,7 @@ int fg_bat_int1_l_handler(struct gauge_consumer *consumer)
+ 	gauge_coulomb_start(&gm.coulomb_plus, gm.fg_bat_int1_gap);
+ 	gauge_coulomb_start(&gm.coulomb_minus, -gm.fg_bat_int1_gap);
+ 
+-	bm_err("[%s] car:%d ht:%d lt:%d gap:%d\n",
++	bm_info("[%s] car:%d ht:%d lt:%d gap:%d\n",
+ 		__func__,
+ 		fg_coulomb, gm.fg_bat_int1_ht,
+ 		gm.fg_bat_int1_lt, gm.fg_bat_int1_gap);
+@@ -2283,7 +2285,7 @@ int fg_bat_int2_h_handler(struct gauge_consumer *consumer)
+ 	int fg_coulomb = 0;
+ 
+ 	fg_coulomb = gauge_get_coulomb();
+-	bm_err("[%s] car:%d ht:%d\n",
++	bm_info("[%s] car:%d ht:%d\n",
+ 		__func__,
+ 		fg_coulomb, gm.fg_bat_int2_ht);
+ 
+@@ -2301,7 +2303,7 @@ int fg_bat_int2_l_handler(struct gauge_consumer *consumer)
+ 	int fg_coulomb = 0;
+ 
+ 	fg_coulomb = gauge_get_coulomb();
+-	bm_err("[%s] car:%d lt:%d\n",
++	bm_info("[%s] car:%d lt:%d\n",
+ 		__func__,
+ 		fg_coulomb, gm.fg_bat_int2_lt);
+ 
+@@ -2323,7 +2325,7 @@ void fg_vbat2_l_int_handler(void)
+ 
+ 	if (fg_interrupt_check() == false)
+ 		return;
+-	bm_err("[%s]\n", __func__);
++	bm_info("[%s]\n", __func__);
+ 	gauge_enable_vbat_high_interrupt(lt_ht_en);
+ 	gauge_enable_vbat_low_interrupt(lt_ht_en);
+ 	wakeup_fg_algo(FG_INTR_VBAT2_L);
+@@ -2338,7 +2340,7 @@ void fg_vbat2_h_int_handler(void)
+ 
+ 	if (fg_interrupt_check() == false)
+ 		return;
+-	bm_err("[%s]\n", __func__);
++	bm_info("[%s]\n", __func__);
+ 	gauge_enable_vbat_high_interrupt(lt_ht_en);
+ 	gauge_enable_vbat_low_interrupt(lt_ht_en);
+ 	disable_shutdown_cond(LOW_BAT_VOLT);
+@@ -2380,13 +2382,13 @@ void fg_drv_update_hw_status(void)
+ 	chr_vol = battery_get_vbus();
+ 	tmp = force_get_tbat(true);
+ 
+-	bm_err("lbat %d %d %d %d\n",
++	bm_info("lbat %d %d %d %d\n",
+ 		gm.sw_low_battery_ht_en,
+ 		gm.sw_low_battery_ht_threshold,
+ 		gm.sw_low_battery_lt_en,
+ 		gm.sw_low_battery_lt_threshold);
+ 
+-	bm_err("car[%d,%ld,%ld,%ld,%ld, cycle_car:%d,ncar:%d] c:%d %d vbat:%d vbus:%d soc:%d %d gm3:%d %d %d %d\n",
++	bm_info("car[%d,%ld,%ld,%ld,%ld, cycle_car:%d,ncar:%d] c:%d %d vbat:%d vbus:%d soc:%d %d gm3:%d %d %d %d\n",
+ 		fg_coulomb, gm.coulomb_plus.end,
+ 		gm.coulomb_minus.end, gm.soc_plus.end,
+ 		gm.soc_minus.end,
+@@ -2402,22 +2404,26 @@ void fg_drv_update_hw_status(void)
+ 	fg_current_iavg = gauge_get_average_current(&valid);
+ 	fg_nafg_monitor();
+ 
+-	bm_err("tmp:%d %d %d hcar2:%d lcar2:%d time:%d sw_iavg:%d %d %d nafg_m:%d %d %d\n",
++	bm_info("tmp:%d %d %d hcar2:%d lcar2:%d time:%d sw_iavg:%d %d %d nafg_m:%d %d %d\n",
+ 		tmp, gm.fg_bat_tmp_int_ht, gm.fg_bat_tmp_int_lt,
+ 		gm.fg_bat_int2_ht, gm.fg_bat_int2_lt,
+ 		fg_get_system_sec(), gm.sw_iavg, fg_current_iavg, valid,
+ 		gm.last_nafg_cnt, gm.is_nafg_broken, gm.disable_nafg_int);
+ 
+-	if (cnt % 10 == 0)
++	if (cnt % 10 == 0 &&
++	    !IS_ENABLED(CONFIG_SULTAN_NO_LOGS) &&
++	    bat_get_debug_level() >= BMLOG_INFO_LEVEL)
+ 		gauge_dev_dump(gm.gdev, NULL, 0);
+ 	cnt++;
+ 
+ 	gm3_log_dump(false);
+ 	gm3_log_dump_nafg(1);
+ 
+-	wakeup_fg_algo_cmd(
+-		FG_INTR_KERNEL_CMD,
+-		FG_KERNEL_CMD_DUMP_REGULAR_LOG, 0);
++	if (!IS_ENABLED(CONFIG_SULTAN_NO_LOGS) &&
++	    bat_get_debug_level() >= BMLOG_INFO_LEVEL)
++		wakeup_fg_algo_cmd(
++			FG_INTR_KERNEL_CMD,
++			FG_KERNEL_CMD_DUMP_REGULAR_LOG, 0);
+ 
+ 	if (bat_get_debug_level() >= BMLOG_DEBUG_LEVEL)
+ 		ktime = ktime_set(10, 0);
+@@ -2442,13 +2448,13 @@ int battery_update_routine(void *x)
+ 			fg_drv_update_hw_status();
+ 		}
+ 		if (gm.tracking_cb_flag > 0) {
+-			bm_err("%s wake by tracking_cb_flag:%d\n",
++			bm_info("%s wake by tracking_cb_flag:%d\n",
+ 				__func__, gm.tracking_cb_flag);
+ 			gm.tracking_cb_flag = 0;
+ 			wakeup_fg_algo(FG_INTR_FG_TIME);
+ 		}
+ 		if (gm.onepercent_cb_flag > 0) {
+-			bm_err("%s wake by onepercent_cb_flag:%d\n",
++			bm_info("%s wake by onepercent_cb_flag:%d\n",
+ 				__func__, gm.onepercent_cb_flag);
+ 			gm.onepercent_cb_flag = 0;
+ 			wakeup_fg_algo_cmd(FG_INTR_FG_TIME, 0, 1);
+@@ -2550,7 +2556,7 @@ void fg_daemon_get_data(
+ 	pret = (struct fgd_cmd_param_t_6 *)ret;
+ 
+ 
+-	bm_err("%s type:%d, tsize:%d size:%d idx:%d\n",
++	bm_info("%s type:%d, tsize:%d size:%d idx:%d\n",
+ 		__func__,
+ 		prcv->type,
+ 		prcv->total_size,
+@@ -2784,7 +2790,7 @@ void fg_daemon_comm_INT_data(char *rcv, char *ret)
+ 			gauge_dev_set_info(gm.gdev,
+ 				GAUGE_MONITOR_SOFF_VALIDTIME, prcv->input);
+ 
+-			bm_err("set GAUGE_MONITOR_SOFF_VALIDTIME ori:%d, new:%d\n",
++			bm_info("set GAUGE_MONITOR_SOFF_VALIDTIME ori:%d, new:%d\n",
+ 				ori_value, prcv->input);
+ 		}
+ 		break;
+@@ -3002,7 +3008,7 @@ void bmd_ctrl_cmd_from_user(void *nl_data, struct fgd_nl_msg_t *ret_msg)
+ 			if (gm.g_fgd_pid == 0) {
+ 				memcpy(&gm.g_fgd_pid, &msg->fgd_data[0],
+ 					sizeof(gm.g_fgd_pid));
+-				bm_err("[fr] FG_DAEMON_CMD_SET_DAEMON_PID = %d(first launch)\n",
++				bm_info("[fr] FG_DAEMON_CMD_SET_DAEMON_PID = %d(first launch)\n",
+ 					gm.g_fgd_pid);
+ 			} else {
+ 				memcpy(&gm.g_fgd_pid, &msg->fgd_data[0],
+@@ -3048,7 +3054,7 @@ void bmd_ctrl_cmd_from_user(void *nl_data, struct fgd_nl_msg_t *ret_msg)
+ 
+ 	case FG_DAEMON_CMD_FGADC_RESET:
+ 		{
+-			bm_err("[fr] fgadc_reset\n");
++			pr_warn_ratelimited("[fuel_gauge] FGADC reset requested by daemon\n");
+ 			gauge_reset_hw();
+ 		}
+ 		break;
+@@ -3080,7 +3086,7 @@ void bmd_ctrl_cmd_from_user(void *nl_data, struct fgd_nl_msg_t *ret_msg)
+ 	case FG_DAEMON_CMD_GET_CUSTOM_SETTING:
+ 		{
+ 			fg_cmd_check(msg);
+-			bm_err("[fr] data len:%d custom data length = %d\n",
++			bm_info("[fr] data len:%d custom data length = %d\n",
+ 				(int)sizeof(fg_cust_data),
+ 				ret_msg->fgd_data_len);
+ 
+@@ -3104,12 +3110,12 @@ void bmd_ctrl_cmd_from_user(void *nl_data, struct fgd_nl_msg_t *ret_msg)
+ 				_do_ptim();
+ 				ptim_bat_vol = _get_ptim_bat_vol();
+ 				ptim_R_curr = _get_ptim_R_curr();
+-				bm_warn("[fr] PTIM V %d I %d\n",
++				bm_info("[fr] PTIM V %d I %d\n",
+ 					ptim_bat_vol, ptim_R_curr);
+ 			} else {
+ 				ptim_bat_vol = gm.ptim_lk_v;
+ 				ptim_R_curr = gm.ptim_lk_i;
+-				bm_warn("[fr] PTIM_LK V %d I %d\n",
++				bm_info("[fr] PTIM_LK V %d I %d\n",
+ 					ptim_bat_vol, ptim_R_curr);
+ 			}
+ 			ptim_vbat = ptim_bat_vol;
+@@ -3174,7 +3180,7 @@ void bmd_ctrl_cmd_from_user(void *nl_data, struct fgd_nl_msg_t *ret_msg)
+ 		gauge_coulomb_start(&gm.coulomb_plus, gm.fg_bat_int1_gap);
+ 		gauge_coulomb_start(&gm.coulomb_minus, -gm.fg_bat_int1_gap);
+ 
+-		bm_err(
++		bm_info(
+ 			"[fr] FG_DAEMON_CMD_SET_FG_BAT_INT1_GAP = %d car:%d\n",
+ 			gm.fg_bat_int1_gap, fg_coulomb);
+ 	}
+@@ -3185,7 +3191,7 @@ void bmd_ctrl_cmd_from_user(void *nl_data, struct fgd_nl_msg_t *ret_msg)
+ 		memcpy(&gm.fg_bat_int2_ht,
+ 			&msg->fgd_data[0], sizeof(gm.fg_bat_int2_ht));
+ 		gauge_coulomb_start(&gm.soc_plus, gm.fg_bat_int2_ht);
+-		bm_err(
++		bm_info(
+ 			"[fr][fg_bat_int2] FG_DAEMON_CMD_SET_FG_BAT_INT2_HT_GAP = %d\n",
+ 			gm.fg_bat_int2_ht);
+ 	}
+@@ -3196,7 +3202,7 @@ void bmd_ctrl_cmd_from_user(void *nl_data, struct fgd_nl_msg_t *ret_msg)
+ 		memcpy(&gm.fg_bat_int2_lt,
+ 			&msg->fgd_data[0], sizeof(gm.fg_bat_int2_lt));
+ 		gauge_coulomb_start(&gm.soc_minus, -gm.fg_bat_int2_lt);
+-		bm_err(
++		bm_info(
+ 			"[fr][fg_bat_int2] FG_DAEMON_CMD_SET_FG_BAT_INT2_LT_GAP = %d\n",
+ 			gm.fg_bat_int2_lt);
+ 	}
+@@ -3390,7 +3396,7 @@ void bmd_ctrl_cmd_from_user(void *nl_data, struct fgd_nl_msg_t *ret_msg)
+ 				alarm_cancel(&gm.one_percent_timer);
+ 		}
+ 
+-		bm_err("[fr] FG_DAEMON_CMD_SET_FG_TIME = %d cmd:%d %d\n",
++		bm_info("[fr] FG_DAEMON_CMD_SET_FG_TIME = %d cmd:%d %d\n",
+ 			secs,
+ 			msg->fgd_subcmd, msg->fgd_subcmd_para1);
+ 	}
+@@ -3595,7 +3601,7 @@ void bmd_ctrl_cmd_from_user(void *nl_data, struct fgd_nl_msg_t *ret_msg)
+ 		gauge_dev_set_battery_cycle_interrupt(
+ 			gm.gdev, gm.bat_cycle_thr);
+ 
+-		bm_err(
++		bm_info(
+ 			"[fr] FG_DAEMON_CMD_SET_BATTERY_CYCLE_THRESHOLD = %d\n",
+ 			gm.bat_cycle_thr);
+ 
+@@ -3669,7 +3675,7 @@ void bmd_ctrl_cmd_from_user(void *nl_data, struct fgd_nl_msg_t *ret_msg)
+ 
+ 		ret_msg->fgd_data_len += sizeof(d0_c_cust);
+ 		memcpy(ret_msg->fgd_data, &d0_c_cust, sizeof(d0_c_cust));
+-		bm_err(
++		bm_info(
+ 			"[fr] FG_DAEMON_CMD_GET_D0_C_CUST = %d\n",
+ 			d0_c_cust);
+ 	}
+@@ -3685,7 +3691,7 @@ void bmd_ctrl_cmd_from_user(void *nl_data, struct fgd_nl_msg_t *ret_msg)
+ 
+ 		ret_msg->fgd_data_len += sizeof(d0_v_cust);
+ 		memcpy(ret_msg->fgd_data, &d0_v_cust, sizeof(d0_v_cust));
+-		bm_err(
++		bm_info(
+ 			"[fr] FG_DAEMON_CMD_GET_D0_V_CUST = %d\n",
+ 			d0_v_cust);
+ 	}
+@@ -3701,7 +3707,7 @@ void bmd_ctrl_cmd_from_user(void *nl_data, struct fgd_nl_msg_t *ret_msg)
+ 
+ 		ret_msg->fgd_data_len += sizeof(uisoc_cust);
+ 		memcpy(ret_msg->fgd_data, &uisoc_cust, sizeof(uisoc_cust));
+-		bm_err(
++		bm_info(
+ 			"[fr] FG_DAEMON_CMD_GET_UISOC_CUST = %d\n",
+ 			uisoc_cust);
+ 	}
+@@ -3747,7 +3753,7 @@ void bmd_ctrl_cmd_from_user(void *nl_data, struct fgd_nl_msg_t *ret_msg)
+ 			memcpy(ret_msg->fgd_data, &shutdown_car_diff,
+ 				sizeof(shutdown_car_diff));
+ 
+-			bm_err("FG_DAEMON_CMD_GET_HW_INFO (GAUGE_SHUTDOWN_CAR): %d, cmdtype:%d\n",
++			bm_info("FG_DAEMON_CMD_GET_HW_INFO (GAUGE_SHUTDOWN_CAR): %d, cmdtype:%d\n",
+ 				shutdown_car_diff, cmdtype);
+ 		} else if (cmdtype == HW_INFO_NCAR) {
+ 			if (gauge_get_hw_version() >= GAUGE_HW_V1000 &&
+@@ -3817,7 +3823,7 @@ void bmd_ctrl_cmd_from_user(void *nl_data, struct fgd_nl_msg_t *ret_msg)
+ 
+ 		ret_msg->fgd_data_len += sizeof(iavg_valid);
+ 		memcpy(ret_msg->fgd_data, &iavg_valid, sizeof(iavg_valid));
+-		bm_err(
++		bm_info(
+ 			"[fr] FG_DAEMON_CMD_GET_FG_CURRENT_IAVG_VALID = %d\n",
+ 			iavg_valid);
+ 	}
+@@ -3835,7 +3841,7 @@ void bmd_ctrl_cmd_from_user(void *nl_data, struct fgd_nl_msg_t *ret_msg)
+ 		if (soc_type == 0)
+ 			gm.soc = (daemon_soc + 50) / 100;
+ 
+-		bm_err(
++		bm_info(
+ 		"[fg_res]FG_DAEMON_CMD_SET_KERNEL_SOC = %d %d, type:%d\n",
+ 		daemon_soc, gm.soc, soc_type);
+ 
+@@ -3975,11 +3981,11 @@ void bmd_ctrl_cmd_from_user(void *nl_data, struct fgd_nl_msg_t *ret_msg)
+ 			&msg->fgd_data[0],
+ 			sizeof(cali_car_tune));
+ #ifdef CALIBRATE_CAR_TUNE_VALUE_BY_META_TOOL
+-		bm_err("[fr] cali_car_tune = %d, default = %d, Use [cali_car_tune]\n",
++		bm_info("[fr] cali_car_tune = %d, default = %d, Use [cali_car_tune]\n",
+ 			cali_car_tune, fg_cust_data.car_tune_value);
+ 		fg_cust_data.car_tune_value = cali_car_tune;
+ #else
+-		bm_err("[fr] cali_car_tune = %d, default = %d, Use [default]\n",
++		bm_info("[fr] cali_car_tune = %d, default = %d, Use [default]\n",
+ 			cali_car_tune, fg_cust_data.car_tune_value);
+ #endif
+ 	}
+@@ -3988,7 +3994,7 @@ void bmd_ctrl_cmd_from_user(void *nl_data, struct fgd_nl_msg_t *ret_msg)
+ 	case FG_DAEMON_CMD_PRINT_LOG:
+ 	{
+ 		fg_cmd_check(msg);
+-		bm_err("%s", &msg->fgd_data[0]);
++		bm_info("%s", &msg->fgd_data[0]);
+ 	}
+ 	break;
+ 
+@@ -3999,7 +4005,7 @@ void bmd_ctrl_cmd_from_user(void *nl_data, struct fgd_nl_msg_t *ret_msg)
+ 		memset(gm.proc_log, 0, 4096);
+ 		strncpy(gm.proc_log, &msg->fgd_data[0],
+ 			strlen(&msg->fgd_data[0]));
+-		bm_err("[fr] FG_DAEMON_CMD_DUMP_LOG %d %d %d\n",
++		bm_info("[fr] FG_DAEMON_CMD_DUMP_LOG %d %d %d\n",
+ 			msg->fgd_subcmd, msg->fgd_subcmd_para1,
+ 			(int)strlen(&msg->fgd_data[0]));
+ 	}
+@@ -4014,7 +4020,7 @@ void bmd_ctrl_cmd_from_user(void *nl_data, struct fgd_nl_msg_t *ret_msg)
+ 		ret_msg->fgd_data_len += sizeof(rtc_ui_soc);
+ 		memcpy(ret_msg->fgd_data, &rtc_ui_soc,
+ 			sizeof(rtc_ui_soc));
+-		bm_err("[fr] FG_DAEMON_CMD_GET_RTC_UI_SOC = %d\n",
++		bm_info("[fr] FG_DAEMON_CMD_GET_RTC_UI_SOC = %d\n",
+ 			rtc_ui_soc);
+ 	}
+ 	break;
+@@ -4045,7 +4051,7 @@ void bmd_ctrl_cmd_from_user(void *nl_data, struct fgd_nl_msg_t *ret_msg)
+ 
+ 		memcpy(&_soc, &msg->fgd_data[0], sizeof(_soc));
+ 		gauge_dev_set_info(gm.gdev, GAUGE_CON0_SOC, _soc);
+-		bm_err("[fg_res] FG_DAEMON_CMD_SET_CON0_SOC = %d\n", _soc);
++		bm_info("[fg_res] FG_DAEMON_CMD_SET_CON0_SOC = %d\n", _soc);
+ 	}
+ 	break;
+ 
+@@ -4057,7 +4063,7 @@ void bmd_ctrl_cmd_from_user(void *nl_data, struct fgd_nl_msg_t *ret_msg)
+ 		ret_msg->fgd_data_len += sizeof(_soc);
+ 		memcpy(ret_msg->fgd_data, &_soc, sizeof(_soc));
+ 
+-		bm_err("[fg_res] FG_DAEMON_CMD_GET_CON0_SOC = %d\n", _soc);
++		bm_info("[fg_res] FG_DAEMON_CMD_GET_CON0_SOC = %d\n", _soc);
+ 
+ 	}
+ 	break;
+@@ -4081,7 +4087,7 @@ void bmd_ctrl_cmd_from_user(void *nl_data, struct fgd_nl_msg_t *ret_msg)
+ 		gauge_dev_get_info(gm.gdev, GAUGE_IS_NVRAM_FAIL_MODE, &flag);
+ 		ret_msg->fgd_data_len += sizeof(flag);
+ 		memcpy(ret_msg->fgd_data, &flag, sizeof(flag));
+-		bm_err(
++		bm_info(
+ 			"[fg_res] FG_DAEMON_CMD_GET_NVRAM_FAIL_STATUS = %d\n",
+ 			flag);
+ 	}
+@@ -4363,6 +4369,10 @@ void gm3_log_dump_nafg(int type)
+ 	int system_time;
+ 	char *title;
+ 
++	if (IS_ENABLED(CONFIG_SULTAN_NO_LOGS) ||
++	    bat_get_debug_level() < BMLOG_DEBUG_LEVEL)
++		return;
++
+ 	if (type == 0)
+ 		title = "GM3log-nafg";
+ 	else
+@@ -4375,7 +4385,7 @@ void gm3_log_dump_nafg(int type)
+ #endif
+ 	system_time = fg_get_system_sec();
+ 
+-	bm_err("%s %d %llu %d %d %d %d %d\n",
++	bm_debug("%s %d %llu %d %d %d %d %d\n",
+ 		title,
+ 		system_time,
+ 		logtime,
+@@ -4417,7 +4427,7 @@ void gm3_log_dump(bool force)
+ 
+ 	car = gauge_get_coulomb();
+ 
+-	bm_err("GM3log1 %d %llu %d %d %d %d %d %d %d %d %d %d %d\n",
++	bm_debug("GM3log1 %d %llu %d %d %d %d %d %d %d %d %d %d %d\n",
+ 		system_time,
+ 		logtime,
+ 		battery_get_bat_voltage(),
+@@ -4432,7 +4442,7 @@ void gm3_log_dump(bool force)
+ 		gm.gdev->fg_hw_info.iavg_valid,
+ 		gm.log.chr_status);
+ 
+-	bm_err("GM3log2 %llu %d %d %d %d %d %d %d %d\n",
++	bm_debug("GM3log2 %llu %d %d %d %d %d %d %d %d\n",
+ 		logtime,
+ 		gm.log.zcv_int,
+ 		gm.log.zcv,
+@@ -4443,7 +4453,7 @@ void gm3_log_dump(bool force)
+ 		gm.log.ptim_is_charging,
+ 		battery_get_vbus());
+ 
+-	bm_err("GM3log3 %llu %d %d %d %d\n",
++	bm_debug("GM3log3 %llu %d %d %d %d\n",
+ 		logtime,
+ 		gm.pl_shutdown_time,
+ 		gm.ptim_lk_v,
+@@ -4451,7 +4461,7 @@ void gm3_log_dump(bool force)
+ 		gm.log.nafg_zcv
+ 		);
+ 
+-	bm_err("GM3log4 %d %d %d %d %d %d %d %d %d %d %d\n",
++	bm_debug("GM3log4 %d %d %d %d %d %d %d %d %d %d %d\n",
+ 		gm.log.is_gauge_initialized,
+ 		gm.log.rtc_ui_soc,
+ 		gm.log.is_rtc_invalid,
+@@ -4466,7 +4476,7 @@ void gm3_log_dump(bool force)
+ 		);
+ 
+ 	if (gm.gdev->fg_hw_info.hw_zcv != 0)
+-		bm_err("GM3log5 %d %d %d %d %d\n",
++		bm_debug("GM3log5 %d %d %d %d %d\n",
+ 		gm.gdev->fg_hw_info.pmic_zcv,
+ 		gm.gdev->fg_hw_info.pmic_zcv_rdy,
+ 		gm.gdev->fg_hw_info.charger_zcv,
+@@ -4474,7 +4484,7 @@ void gm3_log_dump(bool force)
+ 			gm.hw_status.flag_hw_ocv_unreliable
+ 		);
+ 
+-	bm_err("GM3log int %llu %d %d %d %d %d\n",
++	bm_debug("GM3log int %llu %d %d %d %d %d\n",
+ 		logtime,
+ 		system_time,
+ 		gm.log.phone_state,
+@@ -4482,12 +4492,12 @@ void gm3_log_dump(bool force)
+ 		gm.log.dlpt_sd_int,
+ 		gm.log.chr_in_int);
+ 
+-	bm_err("GM3log phone_state %llu %d\n",
++	bm_debug("GM3log phone_state %llu %d\n",
+ 		gm.log.ps_logtime,
+ 		gm.log.ps_system_time);
+ 
+ 
+-	bm_err("GM3 car:%d car_diff:%d\n",
++	bm_debug("GM3 car:%d car_diff:%d\n",
+ 		car,
+ 		gm.log.car_diff);
+ 
+diff --git a/drivers/power/supply/mediatek/battery_begonia/mtk_battery_internal.h b/drivers/power/supply/mediatek/battery_begonia/mtk_battery_internal.h
+index ccfedcaa2..f6c2296b2 100644
+--- a/drivers/power/supply/mediatek/battery_begonia/mtk_battery_internal.h
++++ b/drivers/power/supply/mediatek/battery_begonia/mtk_battery_internal.h
+@@ -78,6 +78,12 @@ do {\
+ 	}								   \
+ } while (0)
+ 
++#ifdef CONFIG_SULTAN_NO_LOGS
++#define bm_notice(fmt, args...) pr_notice(fmt, ##args)
++#define bm_info(fmt, args...) pr_info(fmt, ##args)
++#define bm_debug(fmt, args...) pr_debug(fmt, ##args)
++#define bm_trace(fmt, args...) pr_notice(fmt, ##args)
++#else
+ #define bm_notice(fmt, args...)   \
+ do {\
+ 	if (bat_get_debug_level() >= BMLOG_NOTICE_LEVEL) {\
+@@ -106,6 +112,8 @@ do {\
+ 	}						\
+ } while (0)
+ 
++#endif
++
+ #define BM_DAEMON_DEFAULT_LOG_LEVEL 3
+ 
+ enum gauge_hw_version {
+diff --git a/drivers/power/supply/mediatek/battery_begonia/mtk_battery_recovery.c b/drivers/power/supply/mediatek/battery_begonia/mtk_battery_recovery.c
+index fe0fdea02..700785d44 100644
+--- a/drivers/power/supply/mediatek/battery_begonia/mtk_battery_recovery.c
++++ b/drivers/power/supply/mediatek/battery_begonia/mtk_battery_recovery.c
+@@ -723,7 +723,7 @@ void fg_int_end_flow(unsigned int intr_no)
+ 
+ 	fg_error_calibration2(intr_no);
+ 
+-	bm_err("[FGADC_intr_end][%s]soc:%d, c_soc:%d ui_soc:%d VBAT %d T:[%d C:%d] car:%d\n",
++	bm_info("[FGADC_intr_end][%s]soc:%d, c_soc:%d ui_soc:%d VBAT %d T:[%d C:%d] car:%d\n",
+ 		intr_name, soc, fg_c_soc,
+ 		ui_soc, vbat, curr_temp,
+ 		T_table_c, car);
+@@ -784,7 +784,7 @@ int fg_check_temperature_order(int *is_ascending, int *is_descending)
+ 	*is_descending = 0;
+ 	/* is ascending*/
+ 
+-	bm_err("act:%d table: %d %d %d %d %d %d %d %d %d %d\n",
++	bm_info("act:%d table: %d %d %d %d %d %d %d %d %d %d\n",
+ 		ptable->active_table_number,
+ 		ptable->fg_profile[0].temperature,
+ 		ptable->fg_profile[1].temperature,
+@@ -815,12 +815,12 @@ int fg_check_temperature_order(int *is_ascending, int *is_descending)
+ 
+ 	}
+ 
+-	bm_err("active_table_no is %d, %d %d\n",
++	bm_info("active_table_no is %d, %d %d\n",
+ 		ptable->active_table_number,
+ 		*is_ascending,
+ 		*is_descending);
+ 	for (i = 0; i < ptable->active_table_number; i++) {
+-		bm_err("table[%d]:%d\n",
++		bm_info("table[%d]:%d\n",
+ 			i,
+ 			ptable->fg_profile[i].temperature);
+ 	}
+@@ -1077,7 +1077,7 @@ void set_fg_bat_int1_gap(int gap)
+ 
+ 	fgr_SEND_to_kernel(FG_DAEMON_CMD_SET_FG_BAT_INT1_GAP,
+ 		&sends, &receive);
+-	bm_err("send_to_kernel=FG_DAEMON_CMD_SET_FG_BAT_INT1_GAP %d %d\n",
++	bm_info("send_to_kernel=FG_DAEMON_CMD_SET_FG_BAT_INT1_GAP %d %d\n",
+ 		sends, receive);
+ }
+ 
+@@ -1088,7 +1088,7 @@ void set_fg_bat_int2_ht_gap(int gap)
+ 
+ 	fgr_SEND_to_kernel(FG_DAEMON_CMD_SET_FG_BAT_INT2_HT_GAP,
+ 		&sends, &receive);
+-	bm_err("send_to_kernel=FG_DAEMON_CMD_SET_FG_BAT_INT2_HT_GAP %d %d\n",
++	bm_info("send_to_kernel=FG_DAEMON_CMD_SET_FG_BAT_INT2_HT_GAP %d %d\n",
+ 		sends, receive);
+ }
+ 
+@@ -1100,7 +1100,7 @@ void set_fg_bat_int2_lt_gap(int gap)
+ 
+ 	fgr_SEND_to_kernel(FG_DAEMON_CMD_SET_FG_BAT_INT2_LT_GAP,
+ 		&sends, &receive);
+-	bm_err("send_to_kernel=FG_DAEMON_CMD_SET_FG_BAT_INT2_LT_GAP %d %d\n",
++	bm_info("send_to_kernel=FG_DAEMON_CMD_SET_FG_BAT_INT2_LT_GAP %d %d\n",
+ 		sends, receive);
+ }
+ 
+@@ -1111,7 +1111,7 @@ void enable_fg_bat_int2_ht(int en)
+ 
+ 	fgr_SEND_to_kernel(FG_DAEMON_CMD_ENABLE_FG_BAT_INT2_HT,
+ 		&sends, &receive);
+-	bm_err("send_to_kernel=FG_DAEMON_CMD_ENABLE_FG_BAT_INT2_HT %d %d\n",
++	bm_info("send_to_kernel=FG_DAEMON_CMD_ENABLE_FG_BAT_INT2_HT %d %d\n",
+ 		sends, receive);
+ }
+ 
+@@ -1122,7 +1122,7 @@ void enable_fg_bat_int2_lt(int en)
+ 
+ 	fgr_SEND_to_kernel(FG_DAEMON_CMD_ENABLE_FG_BAT_INT2_LT,
+ 		&sends, &receive);
+-	bm_err("send_to_kernel=FG_DAEMON_CMD_ENABLE_FG_BAT_INT2_LT %d %d\n",
++	bm_info("send_to_kernel=FG_DAEMON_CMD_ENABLE_FG_BAT_INT2_LT %d %d\n",
+ 		sends, receive);
+ }
+ 
+@@ -1132,7 +1132,7 @@ int set_kernel_soc(int _soc)
+ 	int receive = 0;
+ 
+ 	fgr_SEND_to_kernel(FG_DAEMON_CMD_SET_KERNEL_SOC, &sends, &receive);
+-	bm_err("send_to_kernel=FG_DAEMON_CMD_SET_KERNEL_SOC %d %d\n",
++	bm_info("send_to_kernel=FG_DAEMON_CMD_SET_KERNEL_SOC %d %d\n",
+ 		sends, receive);
+ 	return receive;
+ }
+@@ -1143,7 +1143,7 @@ int set_kernel_uisoc(int _uisoc)
+ 	int receive = 0;
+ 
+ 	fgr_SEND_to_kernel(FG_DAEMON_CMD_SET_KERNEL_UISOC, &sends, &receive);
+-	bm_err("send_to_kernel=FG_DAEMON_CMD_SET_KERNEL_UISOC %d %d\n",
++	bm_info("send_to_kernel=FG_DAEMON_CMD_SET_KERNEL_UISOC %d %d\n",
+ 		sends, receive);
+ 	return receive;
+ }
+@@ -1359,7 +1359,7 @@ int get_hw_info(int intr_no)
+ 	int receive = 0;
+ 
+ 	fgr_SEND_to_kernel(FG_DAEMON_CMD_GET_HW_INFO, &sends, &receive);
+-	bm_err("send_to_kernel=FG_DAEMON_CMD_GET_HW_INFO:%d %d\n",
++	bm_info("send_to_kernel=FG_DAEMON_CMD_GET_HW_INFO:%d %d\n",
+ 		sends, receive);
+ 	return receive;
+ }
+@@ -1370,7 +1370,7 @@ unsigned int get_vbat(void)
+ 	int receive = 0;
+ 
+ 	fgr_SEND_to_kernel(FG_DAEMON_CMD_GET_VBAT, &sends, &receive);
+-	bm_err("send_to_kernel=FG_DAEMON_CMD_GET_VBAT:%d %d\n",
++	bm_info("send_to_kernel=FG_DAEMON_CMD_GET_VBAT:%d %d\n",
+ 		sends, receive);
+ 	return receive;
+ }
+@@ -1938,7 +1938,7 @@ void Set_fg_c_d0_by_ocv(int _ocv)
+ 
+ void fg_update_c_dod(void)
+ {
+-	bm_err("[%s]\n",
++	bm_info("[%s]\n",
+ 		__func__);
+ 
+ 	car = get_fg_hw_car();
+@@ -1948,7 +1948,7 @@ void fg_update_c_dod(void)
+ 	fg_c_dod = fg_c_d0_dod - car * 10000 / quse_tb1;
+ 	fg_c_soc = 10000 - fg_c_dod;
+ 
+-	bm_err("[%s] fg_c_dod %d fg_c_d0_dod %d car %d quse_tb1 %d fg_c_soc %d\n",
++	bm_info("[%s] fg_c_dod %d fg_c_d0_dod %d car %d quse_tb1 %d fg_c_soc %d\n",
+ 		__func__,
+ 		fg_c_dod, fg_c_d0_dod, car, quse_tb1, fg_c_soc);
+ }
+@@ -1966,14 +1966,14 @@ void fgr_dod_init(void)
+ 		fg_c_d0_soc = rtc_ui_soc;
+ 
+ 		if (rtc_ui_soc < 0) {
+-			bm_err("[dod_init_recovery]rtcui<0,set to 0,rtc_ui_soc:%d fg_c_d0_soc:%d\n",
++			bm_info("[dod_init_recovery]rtcui<0,set to 0,rtc_ui_soc:%d fg_c_d0_soc:%d\n",
+ 				rtc_ui_soc, fg_c_d0_soc);
+ 
+ 			rtc_ui_soc = 0;
+ 		}
+ 
+ 		ui_d0_soc = rtc_ui_soc;
+-		bm_err("[dod_init_recovery]rtcui=0 case,init_swocv=%d,OCV_to_SOC_c=%d ui:[%d %d] con0_soc=[%d %d]\n",
++		bm_info("[dod_init_recovery]rtcui=0 case,init_swocv=%d,OCV_to_SOC_c=%d ui:[%d %d] con0_soc=[%d %d]\n",
+ 			init_swocv, fg_c_d0_soc,
+ 			ui_d0_soc, rtc_ui_soc,
+ 			con0_soc, con0_uisoc);
+@@ -2003,7 +2003,7 @@ void fgr_dod_init(void)
+ 	ui_soc = ui_d0_soc;
+ 	soc = fg_c_soc;
+ 
+-	bm_err("[dod_init]fg_c_d0[%d %d %d] d0_sel[%d] c_soc[%d %d] ui[%d %d] soc[%d] con0[ui %d %d]\n",
++	bm_info("[dod_init]fg_c_d0[%d %d %d] d0_sel[%d] c_soc[%d %d] ui[%d %d] soc[%d] con0[ui %d %d]\n",
+ 		fg_c_d0_soc, fg_c_d0_ocv,
+ 		fg_c_d0_dod, pdata->d0_sel,
+ 		fg_c_dod, fg_c_soc,
+@@ -2015,32 +2015,32 @@ void battery_recovery_init(void)
+ {
+ 	bool is_bat_exist = 0;
+ 
+-	bm_err("enter MTK_BAT_RECOVERY init\n");
++	bm_info("enter MTK_BAT_RECOVERY init\n");
+ 	is_bat_exist = pmic_is_battery_exist();
+-	bm_err("is_bat_exist = %d\n", is_bat_exist);
++	bm_info("is_bat_exist = %d\n", is_bat_exist);
+ 
+ 	if (is_bat_exist) {
+-		bm_err("battery_recovery: enter fgr_set_cust_data\n");
++		bm_info("battery_recovery: enter fgr_set_cust_data\n");
+ 		fgr_set_cust_data();
+-		bm_err("battery_recovery: leave fgr_set_cust_data\n");
++		bm_info("battery_recovery: leave fgr_set_cust_data\n");
+ 		fg_construct_table_by_temp(true, ptable->temperature_tb1);
+-		bm_err("battery_recovery: leave fg_construct_table_by_temp\n");
++		bm_info("battery_recovery: leave fg_construct_table_by_temp\n");
+ 		fg_construct_vboot(ptable->temperature_tb1);
+-		bm_err("battery_recovery: leave fg_construct_vboot\n");
++		bm_info("battery_recovery: leave fg_construct_vboot\n");
+ 		fgr_dump_table(ptable->temperature_tb1);
+-		bm_err("battery_recovery: leave fgr_dump_table\n");
++		bm_info("battery_recovery: leave fgr_dump_table\n");
+ 		fgr_dod_init();
+-		bm_err("battery_recovery: leave fgr_dod_init\n");
++		bm_info("battery_recovery: leave fgr_dod_init\n");
+ 		fg_set_int1();
+-		bm_err("battery_recovery: leave fg_set_int1\n");
++		bm_info("battery_recovery: leave fg_set_int1\n");
+ 		set_init_flow_done(1);
+-		bm_err("battery_recovery: set_init_flow_done\n");
++		bm_info("battery_recovery: set_init_flow_done\n");
+ 		set_nvram_fail_status(1);
+-		bm_err("battery_recovery: set_enter_recovery(set_nvram_fail_status)done\n");
+-		bm_err("battery_recovery %d %d\n",
++		bm_info("battery_recovery: set_enter_recovery(set_nvram_fail_status)done\n");
++		bm_info("battery_recovery %d %d\n",
+ 			fg_table_cust_data.fg_profile[0].pseudo100,
+ 			fg_table_cust_data.fg_profile[0].size);
+ 	}
+-	bm_err("[battery_recovery] is_evb:%d,%d is_bat_exist %d\n",
++	bm_info("[battery_recovery] is_evb:%d,%d is_bat_exist %d\n",
+ 		is_fg_disabled(), fg_interrupt_check(), is_bat_exist);
+ }
+diff --git a/drivers/power/supply/mediatek/battery_begonia/mtk_power_misc.c b/drivers/power/supply/mediatek/battery_begonia/mtk_power_misc.c
+index 605a8a569..2dcf5a039 100644
+--- a/drivers/power/supply/mediatek/battery_begonia/mtk_power_misc.c
++++ b/drivers/power/supply/mediatek/battery_begonia/mtk_power_misc.c
+@@ -93,7 +93,7 @@ int get_shutdown_cond(void)
+ 		ret |= 1;
+ 	if (sdc.lowbatteryshutdown)
+ 		ret |= 1;
+-	bm_err("%s ret:%d %d %d %d vbat:%d\n",
++	bm_info("%s ret:%d %d %d %d vbat:%d\n",
+ 		__func__,
+ 	ret, sdc.shutdown_status.is_soc_zero_percent,
+ 	sdc.shutdown_status.is_uisoc_one_percent,
+@@ -124,7 +124,7 @@ int disable_shutdown_cond(int shutdown_cond)
+ 	if (mt_get_charger_type() != CHARGER_UNKNOWN)
+ 		now_is_charging = 1;
+ 
+-	bm_err("%s %d, is kpoc %d curr %d is_charging %d flag:%d lb:%d\n",
++	bm_info("%s %d, is kpoc %d curr %d is_charging %d flag:%d lb:%d\n",
+ 		__func__,
+ 		shutdown_cond, now_is_kpoc, now_current, now_is_charging,
+ 		shutdown_cond_flag, battery_get_bat_voltage());
+@@ -134,7 +134,7 @@ int disable_shutdown_cond(int shutdown_cond)
+ 	case LOW_BAT_VOLT:
+ 		sdc.shutdown_status.is_under_shutdown_voltage = false;
+ 		sdc.lowbatteryshutdown = false;
+-		bm_err("disable LOW_BAT_VOLT avgvbat %d ,threshold:%d %d %d\n",
++		bm_info("disable LOW_BAT_VOLT avgvbat %d ,threshold:%d %d %d\n",
+ 		sdc.avgvbat,
+ 		BAT_VOLTAGE_HIGH_BOUND, g_vbat_lt, g_vbat_lt_lv1);
+ 		break;
+@@ -168,7 +168,7 @@ int set_shutdown_cond(int shutdown_cond)
+ 	if (now_current >= 0)
+ 		now_is_charging = 1;
+ 
+-	bm_err("%s %d %d kpoc %d curr %d is_charging %d flag:%d lb:%d\n",
++	bm_info("%s %d %d kpoc %d curr %d is_charging %d flag:%d lb:%d\n",
+ 		__func__,
+ 		shutdown_cond, enable_lbat_shutdown,
+ 		now_is_kpoc, now_current, now_is_charging,
+@@ -292,7 +292,7 @@ static int shutdown_event_handler(struct shutdown_controller *sdd)
+ 
+ 	get_monotonic_boottime(&now);
+ 
+-	bm_err("%s:soc_zero:%d,ui 1percent:%d,dlpt_shut:%d,under_shutdown_volt:%d\n",
++	bm_info("%s:soc_zero:%d,ui 1percent:%d,dlpt_shut:%d,under_shutdown_volt:%d\n",
+ 		__func__,
+ 		sdd->shutdown_status.is_soc_zero_percent,
+ 		sdd->shutdown_status.is_uisoc_one_percent,
+@@ -335,7 +335,7 @@ static int shutdown_event_handler(struct shutdown_controller *sdd)
+ 		} else if (now_current > 0 && current_soc > 0) {
+ 			polling = 0;
+ 			sdd->shutdown_status.is_uisoc_one_percent = 0;
+-			bm_err("disable uisoc_one_percent shutdown cur:%d soc:%d\n",
++			bm_info("disable uisoc_one_percent shutdown cur:%d soc:%d\n",
+ 				now_current, current_soc);
+ 			return next_waketime(polling);
+ 		} else {
+@@ -348,7 +348,7 @@ static int shutdown_event_handler(struct shutdown_controller *sdd)
+ 		duraction = timespec_sub(now, sdd->pre_time[DLPT_SHUTDOWN]);
+ 		polling++;
+ 		if (duraction.tv_sec >= SHUTDOWN_TIME) {
+-			bm_err("dlpt shutdown count, %ld\n",
++			bm_info("dlpt shutdown count, %ld\n",
+ 				(long int)duraction.tv_sec);
+ 			return next_waketime(polling);
+ 		}
+@@ -366,7 +366,7 @@ static int shutdown_event_handler(struct shutdown_controller *sdd)
+ 
+ 		tmp = battery_get_bat_temperature();
+ 
+-		bm_err("lbatcheck vbat:%d avgvbat:%d %d,%d tmp:%d,bound:%d,th:%d %d,en:%d\n",
++		bm_info("lbatcheck vbat:%d avgvbat:%d %d,%d tmp:%d,bound:%d,th:%d %d,en:%d\n",
+ 			vbat,
+ 			sdd->avgvbat,
+ 			g_vbat_lt,
+@@ -436,7 +436,7 @@ static int shutdown_event_handler(struct shutdown_controller *sdd)
+ 		}
+ 
+ 		polling++;
+-			bm_err("[%s][UT] V %d ui_soc %d dur %d [%d:%d:%d:%d] batdata[%d] %d\n",
++			bm_info("[%s][UT] V %d ui_soc %d dur %d [%d:%d:%d:%d] batdata[%d] %d\n",
+ 				__func__,
+ 			sdd->avgvbat, current_ui_soc,
+ 			(int)duraction.tv_sec,
+@@ -450,7 +450,7 @@ static int shutdown_event_handler(struct shutdown_controller *sdd)
+ 			sdd->batidx = 0;
+ 	}
+ 
+-	bm_err(
++	bm_info(
+ 		"%s %d avgvbat:%d sec:%d lowst:%d\n",
+ 		__func__,
+ 		polling, sdd->avgvbat,
+@@ -487,7 +487,7 @@ void power_misc_handler(void *arg)
+ 		ktime = ktime_set(end_time.tv_sec, end_time.tv_nsec);
+ 
+ 		alarm_start(&sdd->kthread_fgtimer, ktime);
+-		bm_err("%s:set new alarm timer:%ds\n",
++		bm_info("%s:set new alarm timer:%ds\n",
+ 			__func__, secs);
+ 	}
+ 
+diff --git a/drivers/power/supply/mediatek/charger_begonia/mtk_charger.c b/drivers/power/supply/mediatek/charger_begonia/mtk_charger.c
+index 4bf8431e0..3fd482e94 100644
+--- a/drivers/power/supply/mediatek/charger_begonia/mtk_charger.c
++++ b/drivers/power/supply/mediatek/charger_begonia/mtk_charger.c
+@@ -105,7 +105,7 @@ bool is_disable_charger(void)
+ 
+ void BATTERY_SetUSBState(int usb_state_value)
+ {
+-	chr_err("[%s] usb_state_value = %d\n", __func__, usb_state_value);
++	chr_info("[%s] usb_state_value = %d\n", __func__, usb_state_value);
+ 	if (is_disable_charger()) {
+ 		chr_err("[%s] in FPGA/EVB, no service\n", __func__);
+ 	} else {
+@@ -115,7 +115,7 @@ void BATTERY_SetUSBState(int usb_state_value)
+ 				__func__);
+ 			usb_state_value = USB_UNCONFIGURED;
+ 		} else {
+-			chr_err("%s Success! Set %d\n", __func__,
++			chr_info("%s Success! Set %d\n", __func__,
+ 				usb_state_value);
+ 			if (pinfo)
+ 				pinfo->usb_state = usb_state_value;
+@@ -333,7 +333,7 @@ int charger_manager_enable_power_path(struct charger_consumer *consumer,
+ 		return ret;
+ 	}
+ 	if (is_en == en) {
+-		chr_err("%s: power path is already en = %d\n", __func__, is_en);
++		chr_info("%s: power path is already en = %d\n", __func__, is_en);
+ 		return 0;
+ 	}
+ 
+@@ -346,7 +346,7 @@ static int _charger_manager_enable_charging(struct charger_consumer *consumer,
+ {
+ 	struct charger_manager *info = consumer->cm;
+ 
+-	chr_err("%s: dev:%s idx:%d en:%d\n", __func__, dev_name(consumer->dev),
++	chr_info("%s: dev:%s idx:%d en:%d\n", __func__, dev_name(consumer->dev),
+ 		idx, en);
+ 
+ 	if (info != NULL) {
+@@ -369,7 +369,7 @@ static int _charger_manager_enable_charging(struct charger_consumer *consumer,
+ 			} else if (pdata->disable_charging_count > 1)
+ 				pdata->disable_charging_count--;
+ 		}
+-		chr_err("%s: dev:%s idx:%d en:%d cnt:%d\n", __func__,
++		chr_info("%s: dev:%s idx:%d en:%d cnt:%d\n", __func__,
+ 			dev_name(consumer->dev), idx, en,
+ 			pdata->disable_charging_count);
+ 
+@@ -625,7 +625,7 @@ int charger_manager_enable_chg_type_det(struct charger_consumer *consumer,
+ 			break;
+ 		}
+ 
+-		chr_err("%s: chg%d is doing bc12\n", __func__,
++		chr_info("%s: chg%d is doing bc12\n", __func__,
+ 			info->data.bc12_charger + 1);
+ 		ret = charger_dev_enable_chg_type_det(chg_dev, en);
+ 		if (ret < 0) {
+@@ -852,7 +852,7 @@ static long charger_ftm_ioctl(struct file *file, unsigned int cmd,
+ 	case GET_IS_SLAVE_CHARGER_EXIST:
+ 		out_data = is_slave_charger_exist();
+ 		ret = copy_to_user(user_data, &out_data, sizeof(out_data));
+-		chr_err("[%s] SLAVE_CHARGER_EXIST: %d\n", __func__, out_data);
++		chr_info("[%s] SLAVE_CHARGER_EXIST: %d\n", __func__, out_data);
+ 		break;
+ 	default:
+ 		chr_err("[%s] Error ID\n", __func__);
+@@ -996,7 +996,7 @@ int charger_enable_vbus_ovp(struct charger_manager *pinfo, bool enable)
+ 	/* Enable/Disable SW OVP status */
+ 	pinfo->data.max_charger_voltage = sw_ovp;
+ 
+-	chr_err("[%s] en:%d ovp:%d\n",
++	chr_info("[%s] en:%d ovp:%d\n",
+ 			    __func__, enable, sw_ovp);
+ 	return ret;
+ }
+@@ -1107,7 +1107,7 @@ void do_sw_jeita_state_machine(struct charger_manager *info)
+ 
+ 	/* JEITA battery temp Standard */
+ 	if (info->battery_temp >= info->data.temp_t4_thres) {
+-		chr_err("[SW_JEITA] Battery Over high Temperature(%d) !!\n",
++		chr_info("[SW_JEITA] Battery Over high Temperature(%d) !!\n",
+ 			info->data.temp_t4_thres);
+ 
+ 		sw_jeita->sm = TEMP_ABOVE_T4;
+@@ -1118,13 +1118,13 @@ void do_sw_jeita_state_machine(struct charger_manager *info)
+ 		if ((sw_jeita->sm == TEMP_ABOVE_T4)
+ 		    && (info->battery_temp
+ 			>= info->data.temp_t4_thres_minus_x_degree)) {
+-			chr_err("[SW_JEITA] Battery Temperature between %d and %d,not allow charging yet!!\n",
++			chr_info("[SW_JEITA] Battery Temperature between %d and %d,not allow charging yet!!\n",
+ 				info->data.temp_t4_thres_minus_x_degree,
+ 				info->data.temp_t4_thres);
+ 
+ 			sw_jeita->charging = false;
+ 		} else {
+-			chr_err("[SW_JEITA] Battery Temperature between %d and %d !!\n",
++			chr_info("[SW_JEITA] Battery Temperature between %d and %d !!\n",
+ 				info->data.temp_t3_thres,
+ 				info->data.temp_t4_thres);
+ 
+@@ -1139,9 +1139,9 @@ void do_sw_jeita_state_machine(struct charger_manager *info)
+ 		    || ((sw_jeita->sm == TEMP_T1_TO_T2)
+ 			&& (info->battery_temp
+ 			    <= info->data.temp_t2_thres_plus_x_degree))) {
+-			chr_err("[SW_JEITA] Battery Temperature not recovery to normal temperature charging mode yet!!\n");
++			chr_info("[SW_JEITA] Battery Temperature not recovery to normal temperature charging mode yet!!\n");
+ 		} else {
+-			chr_err("[SW_JEITA] Battery Normal Temperature between %d and %d !!\n",
++			chr_info("[SW_JEITA] Battery Normal Temperature between %d and %d !!\n",
+ 				info->data.temp_t2_thres,
+ 				info->data.temp_t3_thres);
+ 			sw_jeita->sm = TEMP_T2_TO_T3;
+@@ -1154,18 +1154,18 @@ void do_sw_jeita_state_machine(struct charger_manager *info)
+ 		    && (info->battery_temp
+ 			<= info->data.temp_t1_thres_plus_x_degree)) {
+ 			if (sw_jeita->sm == TEMP_T0_TO_T1) {
+-				chr_err("[SW_JEITA] Battery Temperature between %d and %d !!\n",
++				chr_info("[SW_JEITA] Battery Temperature between %d and %d !!\n",
+ 					info->data.temp_t1_thres_plus_x_degree,
+ 					info->data.temp_t2_thres);
+ 			}
+ 			if (sw_jeita->sm == TEMP_BELOW_T0) {
+-				chr_err("[SW_JEITA] Battery Temperature between %d and %d,not allow charging yet!!\n",
++				chr_info("[SW_JEITA] Battery Temperature between %d and %d,not allow charging yet!!\n",
+ 					info->data.temp_t1_thres,
+ 					info->data.temp_t1_thres_plus_x_degree);
+ 				sw_jeita->charging = false;
+ 			}
+ 		} else {
+-			chr_err("[SW_JEITA] Battery Temperature between %d and %d !!\n",
++			chr_info("[SW_JEITA] Battery Temperature between %d and %d !!\n",
+ 				info->data.temp_t1_thres,
+ 				info->data.temp_t2_thres);
+ 
+@@ -1177,13 +1177,13 @@ void do_sw_jeita_state_machine(struct charger_manager *info)
+ 		if ((sw_jeita->sm == TEMP_BELOW_T0)
+ 		    && (info->battery_temp
+ 			<= info->data.temp_t0_thres_plus_x_degree)) {
+-			chr_err("[SW_JEITA] Battery Temperature between %d and %d,not allow charging yet!!\n",
++			chr_info("[SW_JEITA] Battery Temperature between %d and %d,not allow charging yet!!\n",
+ 				info->data.temp_t0_thres,
+ 				info->data.temp_t0_thres_plus_x_degree);
+ 
+ 			sw_jeita->charging = false;
+ 		} else {
+-			chr_err("[SW_JEITA] Battery Temperature between %d and %d !!\n",
++			chr_info("[SW_JEITA] Battery Temperature between %d and %d !!\n",
+ 				info->data.temp_t0_thres,
+ 				info->data.temp_t1_thres);
+ 
+@@ -1192,7 +1192,7 @@ void do_sw_jeita_state_machine(struct charger_manager *info)
+ 			info->data.ac_charger_current = 440000; //0.1c 440ma
+ 		}
+ 	} else {
+-		chr_err("[SW_JEITA] Battery below low Temperature(%d) !!\n",
++		chr_info("[SW_JEITA] Battery below low Temperature(%d) !!\n",
+ 			info->data.temp_t0_thres);
+ 		sw_jeita->sm = TEMP_BELOW_T0;
+ 		sw_jeita->charging = false;
+@@ -1219,7 +1219,7 @@ void do_sw_jeita_state_machine(struct charger_manager *info)
+ 		sw_jeita->cv = 0;
+ 	}
+ 
+-	chr_err("[SW_JEITA]preState:%d newState:%d tmp:%d cv:%d jeita_enable_dual_chg: %d\n",
++	chr_info("[SW_JEITA]preState:%d newState:%d tmp:%d cv:%d jeita_enable_dual_chg: %d\n",
+ 		sw_jeita->pre_sm, sw_jeita->sm, info->battery_temp,
+ 		sw_jeita->cv, info->swjeita_enable_dual_charging);
+ }
+@@ -1229,7 +1229,7 @@ static ssize_t show_sw_jeita(struct device *dev, struct device_attribute *attr,
+ {
+ 	struct charger_manager *pinfo = dev->driver_data;
+ 
+-	chr_err("%s: %d\n", __func__, pinfo->enable_sw_jeita);
++	chr_info("%s: %d\n", __func__, pinfo->enable_sw_jeita);
+ 	return sprintf(buf, "%d\n", pinfo->enable_sw_jeita);
+ }
+ 
+@@ -1269,7 +1269,7 @@ static ssize_t show_pe20(struct device *dev, struct device_attribute *attr,
+ {
+ 	struct charger_manager *pinfo = dev->driver_data;
+ 
+-	chr_err("%s: %d\n", __func__, pinfo->enable_pe_2);
++	chr_info("%s: %d\n", __func__, pinfo->enable_pe_2);
+ 	return sprintf(buf, "%d\n", pinfo->enable_pe_2);
+ }
+ 
+@@ -1298,7 +1298,7 @@ static DEVICE_ATTR(pe20, 0664, show_pe20, store_pe20);
+ static ssize_t show_charger_log_level(struct device *dev,
+ 				struct device_attribute *attr, char *buf)
+ {
+-	chr_err("%s: %d\n", __func__, chargerlog_level);
++	chr_info("%s: %d\n", __func__, chargerlog_level);
+ 	return sprintf(buf, "%d\n", chargerlog_level);
+ }
+ 
+@@ -1308,17 +1308,17 @@ static ssize_t store_charger_log_level(struct device *dev,
+ 	unsigned long val = 0;
+ 	int ret;
+ 
+-	chr_err("%s\n", __func__);
++	chr_info("%s\n", __func__);
+ 
+ 	if (buf != NULL && size != 0) {
+-		chr_err("%s: buf is %s\n", __func__, buf);
++		chr_info("%s: buf is %s\n", __func__, buf);
+ 		ret = kstrtoul(buf, 10, &val);
+ 		if (val < 0) {
+ 			chr_err("%s: val is inavlid: %ld\n", __func__, val);
+ 			val = 0;
+ 		}
+ 		chargerlog_level = val;
+-		chr_err("%s: log_level=%d\n", __func__, chargerlog_level);
++		chr_info("%s: log_level=%d\n", __func__, chargerlog_level);
+ 	}
+ 	return size;
+ }
+@@ -1341,7 +1341,7 @@ static ssize_t store_pdc_max_watt_level(struct device *dev,
+ 
+ 	if (kstrtoint(buf, 10, &temp) == 0) {
+ 		mtk_pdc_set_max_watt(pinfo, temp);
+-		chr_err("[store_pdc_max_watt]:%d\n", temp);
++		chr_info("[store_pdc_max_watt]:%d\n", temp);
+ 	} else
+ 		chr_err("[store_pdc_max_watt]: format error!\n");
+ 
+@@ -1366,7 +1366,7 @@ int mtk_get_dynamic_cv(struct charger_manager *info, unsigned int *cv)
+ 			if (ret >= 0 && vbat_bif != 0 &&
+ 			    vbat_bif < vbat_auxadc) {
+ 				vbat = vbat_bif;
+-				chr_err("%s: use BIF vbat = %duV, dV to auxadc = %duV\n",
++				chr_info("%s: use BIF vbat = %duV, dV to auxadc = %duV\n",
+ 					__func__, vbat, vbat_auxadc - vbat_bif);
+ 				break;
+ 			}
+@@ -1400,7 +1400,7 @@ int mtk_get_dynamic_cv(struct charger_manager *info, unsigned int *cv)
+ 		}
+ out:
+ 		*cv = _cv;
+-		chr_err("%s: CV = %duV, enable_dynamic_cv = %d\n",
++		chr_info("%s: CV = %duV, enable_dynamic_cv = %d\n",
+ 			__func__, _cv, info->enable_dynamic_cv);
+ 	} else
+ 		ret = -ENOTSUPP;
+@@ -1430,7 +1430,7 @@ int charger_psy_event(struct notifier_block *nb, unsigned long event, void *v)
+ 			if (info->battery_temp != tmp
+ 			    && mt_get_charger_type() != CHARGER_UNKNOWN) {
+ 				_wake_up_charger(info);
+-				chr_err("%s: %ld %s tmp:%d %d chr:%d\n",
++				chr_info("%s: %ld %s tmp:%d %d chr:%d\n",
+ 					__func__, event, psy->desc->name, tmp,
+ 					info->battery_temp,
+ 					mt_get_charger_type());
+@@ -1444,22 +1444,22 @@ int charger_psy_event(struct notifier_block *nb, unsigned long event, void *v)
+ void mtk_charger_int_handler(void)
+ {
+ 	struct timespec time, time_now;
+-	chr_err("%s\n", __func__);
++	chr_info("%s\n", __func__);
+ 
+ 	if (pinfo == NULL) {
+-		chr_err("charger is not rdy ,skip1\n");
++		chr_info("charger is not rdy ,skip1\n");
+ 		return;
+ 	}
+ 
+ 	if (pinfo->init_done != true) {
+-		chr_err("charger is not rdy ,skip2\n");
++		chr_info("charger is not rdy ,skip2\n");
+ 		return;
+ 	}
+ 
+ 	if (mt_get_charger_type() == CHARGER_UNKNOWN) {
+ 		mutex_lock(&pinfo->cable_out_lock);
+ 		pinfo->cable_out_cnt++;
+-		chr_err("cable_out_cnt=%d\n", pinfo->cable_out_cnt);
++		chr_info("cable_out_cnt=%d\n", pinfo->cable_out_cnt);
+ 		mutex_unlock(&pinfo->cable_out_lock);
+ 		charger_manager_notifier(pinfo, CHARGER_NOTIFY_STOP_CHARGING);
+ 	} else {
+@@ -1470,7 +1470,7 @@ void mtk_charger_int_handler(void)
+ 		pinfo->plugintime = timespec_add(time_now, time);
+ 	}
+ 
+-	chr_err("wake_up_charger\n");
++	chr_info("wake_up_charger\n");
+ 	_wake_up_charger(pinfo);
+ }
+ 
+@@ -1494,7 +1494,7 @@ static int mtk_charger_plug_in(struct charger_manager *info,
+ 	info->safety_timeout = false;
+ 	info->vbusov_stat = false;
+ 
+-	chr_err("mtk_is_charger_on plug in, type:%d\n", chr_type);
++	chr_info("mtk_is_charger_on plug in, type:%d\n", chr_type);
+ 	if (info->plug_in != NULL)
+ 		info->plug_in(info);
+ 
+@@ -1512,7 +1512,7 @@ static int mtk_charger_plug_out(struct charger_manager *info)
+ 	struct charger_data *pdata1 = &info->chg1_data;
+ 	struct charger_data *pdata2 = &info->chg2_data;
+ 
+-	chr_err("%s\n", __func__);
++	chr_info("%s\n", __func__);
+ 	info->chr_type = CHARGER_UNKNOWN;
+ 	info->charger_thread_polling = false;
+ 
+@@ -1542,7 +1542,7 @@ static bool mtk_is_charger_on(struct charger_manager *info)
+ 
+ 	chr_type = mt_get_charger_type();
+ 	charger_online = mt_charger_plugin();
+-	chr_err("%s: charger_online=%d, chr_type=%d\n",
++	chr_info("%s: charger_online=%d, chr_type=%d\n",
+ 			__func__, charger_online, chr_type);
+ 
+ 	if (chr_type == CHARGER_UNKNOWN) {
+@@ -1561,7 +1561,7 @@ static bool mtk_is_charger_on(struct charger_manager *info)
+ 				chr_err("%s: usb psy err.\n", __func__);
+ 
+ 			reboot_flag = false;
+-			chr_err("%s: check plugin early.\n", __func__);
++			chr_info("%s: check plugin early.\n", __func__);
+ 		}
+ 	} else {
+ 		if (info->chr_type == CHARGER_UNKNOWN)
+@@ -1594,7 +1594,7 @@ static int mtk_chgstat_notify(struct charger_manager *info)
+ 	int ret = 0;
+ 	char *env[2] = { "CHGSTAT=1", NULL };
+ 
+-	chr_err("%s: 0x%x\n", __func__, info->notify_code);
++	chr_info("%s: 0x%x\n", __func__, info->notify_code);
+ 	ret = kobject_uevent_env(&info->pdev->dev.kobj, KOBJ_CHANGE, env);
+ 	if (ret)
+ 		chr_err("%s: kobject_uevent_fail, ret=%d", __func__, ret);
+@@ -1960,7 +1960,7 @@ static void charger_check_status(struct charger_manager *info)
+ stop_charging:
+ 	mtk_battery_notify_check(info);
+ 
+-	chr_err("tmp:%d (jeita:%d sm:%d cv:%d en:%d) (sm:%d) en:%d c:%d s:%d ov:%d %d %d\n",
++	chr_info("tmp:%d (jeita:%d sm:%d cv:%d en:%d) (sm:%d) en:%d c:%d s:%d ov:%d %d %d\n",
+ 		temperature, info->enable_sw_jeita, info->sw_jeita.sm,
+ 		info->sw_jeita.cv, info->sw_jeita.charging, thermal->sm,
+ 		charging, info->cmd_discharging, info->safety_timeout,
+@@ -2009,7 +2009,7 @@ static int charger_pm_event(struct notifier_block *notifier,
+ 		if (timespec_compare(&now, &pinfo->endtime) >= 0 &&
+ 			pinfo->endtime.tv_sec != 0 &&
+ 			pinfo->endtime.tv_nsec != 0) {
+-			chr_err("%s: alarm timeout, wake up charger\n",
++			chr_info("%s: alarm timeout, wake up charger\n",
+ 				__func__);
+ 			__pm_relax(&pinfo->charger_wakelock);
+ 			pinfo->endtime.tv_sec = 0;
+@@ -2037,10 +2037,10 @@ static enum alarmtimer_restart
+ 	container_of(alarm, struct charger_manager, charger_timer);
+ 
+ 	if (info->is_suspend == false) {
+-		chr_err("%s: not suspend, wake up charger\n", __func__);
++		chr_info("%s: not suspend, wake up charger\n", __func__);
+ 		_wake_up_charger(info);
+ 	} else {
+-		chr_err("%s: alarm timer timeout\n", __func__);
++		chr_info("%s: alarm timer timeout\n", __func__);
+ 		__pm_stay_awake(&info->charger_wakelock);
+ 	}
+ 
+@@ -2059,7 +2059,7 @@ static void mtk_charger_start_timer(struct charger_manager *info)
+ 
+ 	ktime = ktime_set(info->endtime.tv_sec, info->endtime.tv_nsec);
+ 
+-	chr_err("%s: alarm timer start:%ld %ld\n", __func__,
++	chr_info("%s: alarm timer start:%ld %ld\n", __func__,
+ 		info->endtime.tv_sec, info->endtime.tv_nsec);
+ 	alarm_start(&pinfo->charger_timer, ktime);
+ }
+@@ -2097,7 +2097,7 @@ static int charger_routine_thread(void *arg)
+ 		bat_current = battery_get_bat_current();
+ 		chg_current = pmic_get_charging_current();
+ 		info->rp_lvl = adapter_dev_get_property(info->pd_adapter, TYPEC_RP_LEVEL);
+-		chr_err("Vbat=%d,Ibat=%d,I=%d,VChr=%d,T=%d,Soc=%d:%d,CT:%d:%d hv:%d pd:%d:%d Ra:%d Rp:%d usb_state:%d\n",
++		chr_info("Vbat=%d,Ibat=%d,I=%d,VChr=%d,T=%d,Soc=%d:%d,CT:%d:%d hv:%d pd:%d:%d Ra:%d Rp:%d usb_state:%d\n",
+ 			battery_get_bat_voltage(), bat_current, chg_current,
+ 			battery_get_vbus(), battery_get_bat_temperature(),
+ 			battery_get_soc(), battery_get_uisoc(),
+@@ -2214,7 +2214,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 	u32 val;
+ 	int rc, byte_len;
+ 
+-	chr_err("%s: starts\n", __func__);
++	chr_info("%s: starts\n", __func__);
+ 
+ 	if (!np) {
+ 		chr_err("%s: no device node\n", __func__);
+@@ -2228,7 +2228,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 	}
+ 
+ 	if (strcmp(info->algorithm_name, "SwitchCharging") == 0) {
+-		chr_err("found SwitchCharging\n");
++		chr_info("found SwitchCharging\n");
+ 		mtk_switch_charging_init(info);
+ 	}
+ #ifdef CONFIG_MTK_DUAL_CHARGER_SUPPORT
+@@ -2257,7 +2257,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 	if (of_property_read_u32(np, "battery_cv", &val) >= 0) {
+ 		info->data.battery_cv = val;
+ 	} else {
+-		chr_err("use default BATTERY_CV:%d\n", BATTERY_CV);
++		chr_info("use default BATTERY_CV:%d\n", BATTERY_CV);
+ 		info->data.battery_cv = BATTERY_CV;
+ 	}
+ 
+@@ -2265,7 +2265,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.max_charger_voltage = val;
+ 	} else {
+-		chr_err("use default V_CHARGER_MAX:%d\n", V_CHARGER_MAX);
++		chr_info("use default V_CHARGER_MAX:%d\n", V_CHARGER_MAX);
+ 		info->data.max_charger_voltage = V_CHARGER_MAX;
+ 	}
+ 	info->data.max_charger_voltage_setting = info->data.max_charger_voltage;
+@@ -2274,7 +2274,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.min_charger_voltage = val;
+ 	} else {
+-		chr_err("use default V_CHARGER_MIN:%d\n", V_CHARGER_MIN);
++		chr_info("use default V_CHARGER_MIN:%d\n", V_CHARGER_MIN);
+ 		info->data.min_charger_voltage = V_CHARGER_MIN;
+ 	}
+ 
+@@ -2283,7 +2283,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.min_charger_voltage_1 = val;
+ 	} else {
+-		chr_err("use default V_CHARGER_MIN_1:%d\n", V_CHARGER_MIN_1);
++		chr_info("use default V_CHARGER_MIN_1:%d\n", V_CHARGER_MIN_1);
+ 		info->data.min_charger_voltage_1 = V_CHARGER_MIN_1;
+ 	}
+ 
+@@ -2291,7 +2291,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.min_charger_voltage_2 = val;
+ 	} else {
+-		chr_err("use default V_CHARGER_MIN_2:%d\n", V_CHARGER_MIN_2);
++		chr_info("use default V_CHARGER_MIN_2:%d\n", V_CHARGER_MIN_2);
+ 		info->data.min_charger_voltage_2 = V_CHARGER_MIN_2;
+ 	}
+ 
+@@ -2299,7 +2299,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.max_dmivr_charger_current = val;
+ 	} else {
+-		chr_err("use default MAX_DMIVR_CHARGER_CURRENT:%d\n",
++		chr_info("use default MAX_DMIVR_CHARGER_CURRENT:%d\n",
+ 			MAX_DMIVR_CHARGER_CURRENT);
+ 		info->data.max_dmivr_charger_current =
+ 					MAX_DMIVR_CHARGER_CURRENT;
+@@ -2310,7 +2310,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.usb_charger_current_suspend = val;
+ 	} else {
+-		chr_err("use default USB_CHARGER_CURRENT_SUSPEND:%d\n",
++		chr_info("use default USB_CHARGER_CURRENT_SUSPEND:%d\n",
+ 			USB_CHARGER_CURRENT_SUSPEND);
+ 		info->data.usb_charger_current_suspend =
+ 						USB_CHARGER_CURRENT_SUSPEND;
+@@ -2320,7 +2320,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.usb_charger_current_unconfigured = val;
+ 	} else {
+-		chr_err("use default USB_CHARGER_CURRENT_UNCONFIGURED:%d\n",
++		chr_info("use default USB_CHARGER_CURRENT_UNCONFIGURED:%d\n",
+ 			USB_CHARGER_CURRENT_UNCONFIGURED);
+ 		info->data.usb_charger_current_unconfigured =
+ 					USB_CHARGER_CURRENT_UNCONFIGURED;
+@@ -2330,7 +2330,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.usb_charger_current_configured = val;
+ 	} else {
+-		chr_err("use default USB_CHARGER_CURRENT_CONFIGURED:%d\n",
++		chr_info("use default USB_CHARGER_CURRENT_CONFIGURED:%d\n",
+ 			USB_CHARGER_CURRENT_CONFIGURED);
+ 		info->data.usb_charger_current_configured =
+ 					USB_CHARGER_CURRENT_CONFIGURED;
+@@ -2340,7 +2340,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.usb_charger_current = val;
+ 	} else {
+-		chr_err("use default USB_CHARGER_CURRENT:%d\n",
++		chr_info("use default USB_CHARGER_CURRENT:%d\n",
+ 			USB_CHARGER_CURRENT);
+ 		info->data.usb_charger_current = USB_CHARGER_CURRENT;
+ 	}
+@@ -2349,7 +2349,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.ac_charger_current = val;
+ 	} else {
+-		chr_err("use default AC_CHARGER_CURRENT:%d\n",
++		chr_info("use default AC_CHARGER_CURRENT:%d\n",
+ 			AC_CHARGER_CURRENT);
+ 		info->data.ac_charger_current = AC_CHARGER_CURRENT;
+ 	}
+@@ -2360,7 +2360,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.ac_charger_input_current = val;
+ 	} else {
+-		chr_err("use default AC_CHARGER_INPUT_CURRENT:%d\n",
++		chr_info("use default AC_CHARGER_INPUT_CURRENT:%d\n",
+ 			AC_CHARGER_INPUT_CURRENT);
+ 		info->data.ac_charger_input_current = AC_CHARGER_INPUT_CURRENT;
+ 	}
+@@ -2369,7 +2369,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.non_std_ac_charger_current = val;
+ 	} else {
+-		chr_err("use default NON_STD_AC_CHARGER_CURRENT:%d\n",
++		chr_info("use default NON_STD_AC_CHARGER_CURRENT:%d\n",
+ 			NON_STD_AC_CHARGER_CURRENT);
+ 		info->data.non_std_ac_charger_current =
+ 					NON_STD_AC_CHARGER_CURRENT;
+@@ -2379,7 +2379,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.charging_host_charger_current = val;
+ 	} else {
+-		chr_err("use default CHARGING_HOST_CHARGER_CURRENT:%d\n",
++		chr_info("use default CHARGING_HOST_CHARGER_CURRENT:%d\n",
+ 			CHARGING_HOST_CHARGER_CURRENT);
+ 		info->data.charging_host_charger_current =
+ 					CHARGING_HOST_CHARGER_CURRENT;
+@@ -2389,7 +2389,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.apple_1_0a_charger_current = val;
+ 	} else {
+-		chr_err("use default APPLE_1_0A_CHARGER_CURRENT:%d\n",
++		chr_info("use default APPLE_1_0A_CHARGER_CURRENT:%d\n",
+ 			APPLE_1_0A_CHARGER_CURRENT);
+ 		info->data.apple_1_0a_charger_current =
+ 					APPLE_1_0A_CHARGER_CURRENT;
+@@ -2399,7 +2399,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.apple_2_1a_charger_current = val;
+ 	} else {
+-		chr_err("use default APPLE_2_1A_CHARGER_CURRENT:%d\n",
++		chr_info("use default APPLE_2_1A_CHARGER_CURRENT:%d\n",
+ 			APPLE_2_1A_CHARGER_CURRENT);
+ 		info->data.apple_2_1a_charger_current =
+ 					APPLE_2_1A_CHARGER_CURRENT;
+@@ -2409,7 +2409,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.ta_ac_charger_current = val;
+ 	} else {
+-		chr_err("use default TA_AC_CHARGING_CURRENT:%d\n",
++		chr_info("use default TA_AC_CHARGING_CURRENT:%d\n",
+ 			TA_AC_CHARGING_CURRENT);
+ 		info->data.ta_ac_charger_current =
+ 					TA_AC_CHARGING_CURRENT;
+@@ -2420,7 +2420,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.jeita_temp_above_t4_cv = val;
+ 	} else {
+-		chr_err("use default JEITA_TEMP_ABOVE_T4_CV:%d\n",
++		chr_info("use default JEITA_TEMP_ABOVE_T4_CV:%d\n",
+ 			JEITA_TEMP_ABOVE_T4_CV);
+ 		info->data.jeita_temp_above_t4_cv = JEITA_TEMP_ABOVE_T4_CV;
+ 	}
+@@ -2429,7 +2429,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.jeita_temp_t3_to_t4_cv = val;
+ 	} else {
+-		chr_err("use default JEITA_TEMP_T3_TO_T4_CV:%d\n",
++		chr_info("use default JEITA_TEMP_T3_TO_T4_CV:%d\n",
+ 			JEITA_TEMP_T3_TO_T4_CV);
+ 		info->data.jeita_temp_t3_to_t4_cv = JEITA_TEMP_T3_TO_T4_CV;
+ 	}
+@@ -2438,7 +2438,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.jeita_temp_t2_to_t3_cv = val;
+ 	} else {
+-		chr_err("use default JEITA_TEMP_T2_TO_T3_CV:%d\n",
++		chr_info("use default JEITA_TEMP_T2_TO_T3_CV:%d\n",
+ 			JEITA_TEMP_T2_TO_T3_CV);
+ 		info->data.jeita_temp_t2_to_t3_cv = JEITA_TEMP_T2_TO_T3_CV;
+ 	}
+@@ -2447,7 +2447,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.jeita_temp_t1_to_t2_cv = val;
+ 	} else {
+-		chr_err("use default JEITA_TEMP_T1_TO_T2_CV:%d\n",
++		chr_info("use default JEITA_TEMP_T1_TO_T2_CV:%d\n",
+ 			JEITA_TEMP_T1_TO_T2_CV);
+ 		info->data.jeita_temp_t1_to_t2_cv = JEITA_TEMP_T1_TO_T2_CV;
+ 	}
+@@ -2456,7 +2456,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.jeita_temp_t0_to_t1_cv = val;
+ 	} else {
+-		chr_err("use default JEITA_TEMP_T0_TO_T1_CV:%d\n",
++		chr_info("use default JEITA_TEMP_T0_TO_T1_CV:%d\n",
+ 			JEITA_TEMP_T0_TO_T1_CV);
+ 		info->data.jeita_temp_t0_to_t1_cv = JEITA_TEMP_T0_TO_T1_CV;
+ 	}
+@@ -2465,7 +2465,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.jeita_temp_below_t0_cv = val;
+ 	} else {
+-		chr_err("use default JEITA_TEMP_BELOW_T0_CV:%d\n",
++		chr_info("use default JEITA_TEMP_BELOW_T0_CV:%d\n",
+ 			JEITA_TEMP_BELOW_T0_CV);
+ 		info->data.jeita_temp_below_t0_cv = JEITA_TEMP_BELOW_T0_CV;
+ 	}
+@@ -2512,7 +2512,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.temp_t2_thres = val;
+ 	} else {
+-		chr_err("use default TEMP_T2_THRES:%d\n",
++		chr_info("use default TEMP_T2_THRES:%d\n",
+ 			TEMP_T2_THRES);
+ 		info->data.temp_t2_thres = TEMP_T2_THRES;
+ 	}
+@@ -2521,7 +2521,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.temp_t2_thres_plus_x_degree = val;
+ 	} else {
+-		chr_err("use default TEMP_T2_THRES_PLUS_X_DEGREE:%d\n",
++		chr_info("use default TEMP_T2_THRES_PLUS_X_DEGREE:%d\n",
+ 			TEMP_T2_THRES_PLUS_X_DEGREE);
+ 		info->data.temp_t2_thres_plus_x_degree =
+ 					TEMP_T2_THRES_PLUS_X_DEGREE;
+@@ -2531,7 +2531,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.temp_t1_thres = val;
+ 	} else {
+-		chr_err("use default TEMP_T1_THRES:%d\n",
++		chr_info("use default TEMP_T1_THRES:%d\n",
+ 			TEMP_T1_THRES);
+ 		info->data.temp_t1_thres = TEMP_T1_THRES;
+ 	}
+@@ -2540,7 +2540,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.temp_t1_thres_plus_x_degree = val;
+ 	} else {
+-		chr_err("use default TEMP_T1_THRES_PLUS_X_DEGREE:%d\n",
++		chr_info("use default TEMP_T1_THRES_PLUS_X_DEGREE:%d\n",
+ 			TEMP_T1_THRES_PLUS_X_DEGREE);
+ 		info->data.temp_t1_thres_plus_x_degree =
+ 					TEMP_T1_THRES_PLUS_X_DEGREE;
+@@ -2550,7 +2550,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.temp_t0_thres = val;
+ 	} else {
+-		chr_err("use default TEMP_T0_THRES:%d\n",
++		chr_info("use default TEMP_T0_THRES:%d\n",
+ 			TEMP_T0_THRES);
+ 		info->data.temp_t0_thres = TEMP_T0_THRES;
+ 	}
+@@ -2559,7 +2559,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.temp_t0_thres_plus_x_degree = val;
+ 	} else {
+-		chr_err("use default TEMP_T0_THRES_PLUS_X_DEGREE:%d\n",
++		chr_info("use default TEMP_T0_THRES_PLUS_X_DEGREE:%d\n",
+ 			TEMP_T0_THRES_PLUS_X_DEGREE);
+ 		info->data.temp_t0_thres_plus_x_degree =
+ 					TEMP_T0_THRES_PLUS_X_DEGREE;
+@@ -2569,7 +2569,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.temp_neg_10_thres = val;
+ 	} else {
+-		chr_err("use default TEMP_NEG_10_THRES:%d\n",
++		chr_info("use default TEMP_NEG_10_THRES:%d\n",
+ 			TEMP_NEG_10_THRES);
+ 		info->data.temp_neg_10_thres = TEMP_NEG_10_THRES;
+ 	}
+@@ -2583,7 +2583,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->thermal.min_charge_temp = val;
+ 	} else {
+-		chr_err("use default MIN_CHARGE_TEMP:%d\n",
++		chr_info("use default MIN_CHARGE_TEMP:%d\n",
+ 			MIN_CHARGE_TEMP);
+ 		info->thermal.min_charge_temp = MIN_CHARGE_TEMP;
+ 	}
+@@ -2592,7 +2592,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 	    >= 0) {
+ 		info->thermal.min_charge_temp_plus_x_degree = val;
+ 	} else {
+-		chr_err("use default MIN_CHARGE_TEMP_PLUS_X_DEGREE:%d\n",
++		chr_info("use default MIN_CHARGE_TEMP_PLUS_X_DEGREE:%d\n",
+ 			MIN_CHARGE_TEMP_PLUS_X_DEGREE);
+ 		info->thermal.min_charge_temp_plus_x_degree =
+ 					MIN_CHARGE_TEMP_PLUS_X_DEGREE;
+@@ -2625,7 +2625,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.pe_ichg_level_threshold = val;
+ 	} else {
+-		chr_err("use default PE_ICHG_LEAVE_THRESHOLD:%d\n",
++		chr_info("use default PE_ICHG_LEAVE_THRESHOLD:%d\n",
+ 			PE_ICHG_LEAVE_THRESHOLD);
+ 		info->data.pe_ichg_level_threshold = PE_ICHG_LEAVE_THRESHOLD;
+ 	}
+@@ -2634,7 +2634,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.ta_ac_12v_input_current = val;
+ 	} else {
+-		chr_err("use default TA_AC_12V_INPUT_CURRENT:%d\n",
++		chr_info("use default TA_AC_12V_INPUT_CURRENT:%d\n",
+ 			TA_AC_12V_INPUT_CURRENT);
+ 		info->data.ta_ac_12v_input_current = TA_AC_12V_INPUT_CURRENT;
+ 	}
+@@ -2643,7 +2643,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.ta_ac_9v_input_current = val;
+ 	} else {
+-		chr_err("use default TA_AC_9V_INPUT_CURRENT:%d\n",
++		chr_info("use default TA_AC_9V_INPUT_CURRENT:%d\n",
+ 			TA_AC_9V_INPUT_CURRENT);
+ 		info->data.ta_ac_9v_input_current = TA_AC_9V_INPUT_CURRENT;
+ 	}
+@@ -2652,7 +2652,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.ta_ac_7v_input_current = val;
+ 	} else {
+-		chr_err("use default TA_AC_7V_INPUT_CURRENT:%d\n",
++		chr_info("use default TA_AC_7V_INPUT_CURRENT:%d\n",
+ 			TA_AC_7V_INPUT_CURRENT);
+ 		info->data.ta_ac_7v_input_current = TA_AC_7V_INPUT_CURRENT;
+ 	}
+@@ -2662,7 +2662,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.pe20_ichg_level_threshold = val;
+ 	} else {
+-		chr_err("use default PE20_ICHG_LEAVE_THRESHOLD:%d\n",
++		chr_info("use default PE20_ICHG_LEAVE_THRESHOLD:%d\n",
+ 			PE20_ICHG_LEAVE_THRESHOLD);
+ 		info->data.pe20_ichg_level_threshold =
+ 						PE20_ICHG_LEAVE_THRESHOLD;
+@@ -2672,7 +2672,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.ta_start_battery_soc = val;
+ 	} else {
+-		chr_err("use default TA_START_BATTERY_SOC:%d\n",
++		chr_info("use default TA_START_BATTERY_SOC:%d\n",
+ 			TA_START_BATTERY_SOC);
+ 		info->data.ta_start_battery_soc = TA_START_BATTERY_SOC;
+ 	}
+@@ -2681,7 +2681,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.ta_stop_battery_soc = val;
+ 	} else {
+-		chr_err("use default TA_STOP_BATTERY_SOC:%d\n",
++		chr_info("use default TA_STOP_BATTERY_SOC:%d\n",
+ 			TA_STOP_BATTERY_SOC);
+ 		info->data.ta_stop_battery_soc = TA_STOP_BATTERY_SOC;
+ 	}
+@@ -2691,7 +2691,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.high_temp_to_leave_pe40 = val;
+ 	} else {
+-		chr_err("use default high_temp_to_leave_pe40:%d\n",
++		chr_info("use default high_temp_to_leave_pe40:%d\n",
+ 			HIGH_TEMP_TO_LEAVE_PE40);
+ 		info->data.high_temp_to_leave_pe40 = HIGH_TEMP_TO_LEAVE_PE40;
+ 	}
+@@ -2700,7 +2700,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.high_temp_to_enter_pe40 = val;
+ 	} else {
+-		chr_err("use default high_temp_to_enter_pe40:%d\n",
++		chr_info("use default high_temp_to_enter_pe40:%d\n",
+ 			HIGH_TEMP_TO_ENTER_PE40);
+ 		info->data.high_temp_to_enter_pe40 = HIGH_TEMP_TO_ENTER_PE40;
+ 	}
+@@ -2709,7 +2709,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.low_temp_to_leave_pe40 = val;
+ 	} else {
+-		chr_err("use default low_temp_to_leave_pe40:%d\n",
++		chr_info("use default low_temp_to_leave_pe40:%d\n",
+ 			LOW_TEMP_TO_LEAVE_PE40);
+ 		info->data.low_temp_to_leave_pe40 = LOW_TEMP_TO_LEAVE_PE40;
+ 	}
+@@ -2718,7 +2718,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.low_temp_to_enter_pe40 = val;
+ 	} else {
+-		chr_err("use default low_temp_to_enter_pe40:%d\n",
++		chr_info("use default low_temp_to_enter_pe40:%d\n",
+ 			LOW_TEMP_TO_ENTER_PE40);
+ 		info->data.low_temp_to_enter_pe40 = LOW_TEMP_TO_ENTER_PE40;
+ 	}
+@@ -2729,7 +2729,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.pe40_single_charger_input_current = val;
+ 	} else {
+-		chr_err("use default pe40_single_charger_input_current:%d\n",
++		chr_info("use default pe40_single_charger_input_current:%d\n",
+ 			3000);
+ 		info->data.pe40_single_charger_input_current = 3000;
+ 	}
+@@ -2738,7 +2738,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 	    >= 0) {
+ 		info->data.pe40_single_charger_current = val;
+ 	} else {
+-		chr_err("use default pe40_single_charger_current:%d\n", 3000);
++		chr_info("use default pe40_single_charger_current:%d\n", 3000);
+ 		info->data.pe40_single_charger_current = 3000;
+ 	}
+ 
+@@ -2747,7 +2747,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 	    >= 0) {
+ 		info->data.pe40_dual_charger_input_current = val;
+ 	} else {
+-		chr_err("use default pe40_dual_charger_input_current:%d\n",
++		chr_info("use default pe40_dual_charger_input_current:%d\n",
+ 			3000);
+ 		info->data.pe40_dual_charger_input_current = 3000;
+ 	}
+@@ -2756,7 +2756,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 	    >= 0) {
+ 		info->data.pe40_dual_charger_chg1_current = val;
+ 	} else {
+-		chr_err("use default pe40_dual_charger_chg1_current:%d\n",
++		chr_info("use default pe40_dual_charger_chg1_current:%d\n",
+ 			2000);
+ 		info->data.pe40_dual_charger_chg1_current = 2000;
+ 	}
+@@ -2765,7 +2765,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 	    >= 0) {
+ 		info->data.pe40_dual_charger_chg2_current = val;
+ 	} else {
+-		chr_err("use default pe40_dual_charger_chg2_current:%d\n",
++		chr_info("use default pe40_dual_charger_chg2_current:%d\n",
+ 			2000);
+ 		info->data.pe40_dual_charger_chg2_current = 2000;
+ 	}
+@@ -2773,14 +2773,14 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 	if (of_property_read_u32(np, "dual_polling_ieoc", &val) >= 0)
+ 		info->data.dual_polling_ieoc = val;
+ 	else {
+-		chr_err("use default dual_polling_ieoc :%d\n", 750000);
++		chr_info("use default dual_polling_ieoc :%d\n", 750000);
+ 		info->data.dual_polling_ieoc = 750000;
+ 	}
+ 
+ 	if (of_property_read_u32(np, "pe40_stop_battery_soc", &val) >= 0)
+ 		info->data.pe40_stop_battery_soc = val;
+ 	else {
+-		chr_err("use default pe40_stop_battery_soc:%d\n", 80);
++		chr_info("use default pe40_stop_battery_soc:%d\n", 80);
+ 		info->data.pe40_stop_battery_soc = 80;
+ 	}
+ 
+@@ -2788,7 +2788,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.pe40_max_vbus = val;
+ 	} else {
+-		chr_err("use default pe40_max_vbus:%d\n", PE40_MAX_VBUS);
++		chr_info("use default pe40_max_vbus:%d\n", PE40_MAX_VBUS);
+ 		info->data.pe40_max_vbus = PE40_MAX_VBUS;
+ 	}
+ 
+@@ -2796,7 +2796,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.pe40_max_ibus = val;
+ 	} else {
+-		chr_err("use default pe40_max_ibus:%d\n", PE40_MAX_IBUS);
++		chr_info("use default pe40_max_ibus:%d\n", PE40_MAX_IBUS);
+ 		info->data.pe40_max_ibus = PE40_MAX_IBUS;
+ 	}
+ 
+@@ -2805,7 +2805,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.pe40_r_cable_1a_lower = val;
+ 	} else {
+-		chr_err("use default pe40_r_cable_1a_lower:%d\n", 530);
++		chr_info("use default pe40_r_cable_1a_lower:%d\n", 530);
+ 		info->data.pe40_r_cable_1a_lower = 530;
+ 	}
+ 
+@@ -2813,7 +2813,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.pe40_r_cable_2a_lower = val;
+ 	} else {
+-		chr_err("use default pe40_r_cable_2a_lower:%d\n", 390);
++		chr_info("use default pe40_r_cable_2a_lower:%d\n", 390);
+ 		info->data.pe40_r_cable_2a_lower = 390;
+ 	}
+ 
+@@ -2821,7 +2821,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.pe40_r_cable_3a_lower = val;
+ 	} else {
+-		chr_err("use default pe40_r_cable_3a_lower:%d\n", 252);
++		chr_info("use default pe40_r_cable_3a_lower:%d\n", 252);
+ 		info->data.pe40_r_cable_3a_lower = 252;
+ 	}
+ 
+@@ -2830,7 +2830,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.pd_vbus_upper_bound = val;
+ 	} else {
+-		chr_err("use default pd_vbus_upper_bound:%d\n",
++		chr_info("use default pd_vbus_upper_bound:%d\n",
+ 			PD_VBUS_UPPER_BOUND);
+ 		info->data.pd_vbus_upper_bound = PD_VBUS_UPPER_BOUND;
+ 	}
+@@ -2839,7 +2839,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.pd_vbus_low_bound = val;
+ 	} else {
+-		chr_err("use default pd_vbus_low_bound:%d\n",
++		chr_info("use default pd_vbus_low_bound:%d\n",
+ 			PD_VBUS_LOW_BOUND);
+ 		info->data.pd_vbus_low_bound = PD_VBUS_LOW_BOUND;
+ 	}
+@@ -2848,7 +2848,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.pd_ichg_level_threshold = val;
+ 	} else {
+-		chr_err("use default pd_ichg_level_threshold:%d\n",
++		chr_info("use default pd_ichg_level_threshold:%d\n",
+ 			PD_ICHG_LEAVE_THRESHOLD);
+ 		info->data.pd_ichg_level_threshold = PD_ICHG_LEAVE_THRESHOLD;
+ 	}
+@@ -2857,7 +2857,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.pd_stop_battery_soc = val;
+ 	} else {
+-		chr_err("use default pd_stop_battery_soc:%d\n",
++		chr_info("use default pd_stop_battery_soc:%d\n",
+ 			PD_STOP_BATTERY_SOC);
+ 		info->data.pd_stop_battery_soc = PD_STOP_BATTERY_SOC;
+ 	}
+@@ -2866,7 +2866,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.vsys_watt = val;
+ 	} else {
+-		chr_err("use default vsys_watt:%d\n",
++		chr_info("use default vsys_watt:%d\n",
+ 			VSYS_WATT);
+ 		info->data.vsys_watt = VSYS_WATT;
+ 	}
+@@ -2875,7 +2875,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.ibus_err = val;
+ 	} else {
+-		chr_err("use default ibus_err:%d\n",
++		chr_info("use default ibus_err:%d\n",
+ 			IBUS_ERR);
+ 		info->data.ibus_err = IBUS_ERR;
+ 	}
+@@ -2883,7 +2883,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 	if (of_property_read_u32(np, "set_cap_delay", &val) >= 0) {
+ 		info->data.set_cap_delay = val;
+ 	} else {
+-		chr_err("use default set_cap_delay:%d\n",
++		chr_info("use default set_cap_delay:%d\n",
+ 			SET_CAP_DELAY);
+ 		info->data.set_cap_delay = SET_CAP_DELAY;
+ 	}
+@@ -2893,7 +2893,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.chg1_ta_ac_charger_input_current = val;
+ 	} else {
+-		chr_err("use default TA_AC_MASTER_INPUT_CHARGING_CURRENT:%d\n",
++		chr_info("use default TA_AC_MASTER_INPUT_CHARGING_CURRENT:%d\n",
+ 			TA_AC_MASTER_INPUT_CHARGING_CURRENT);
+ 		info->data.chg1_ta_ac_charger_input_current =
+ 						TA_AC_MASTER_INPUT_CHARGING_CURRENT;
+@@ -2903,7 +2903,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.chg2_ta_ac_charger_input_current = val;
+ 	} else {
+-		chr_err("use default TA_AC_SLAVE__INPUT_CHARGING_CURRENT:%d\n",
++		chr_info("use default TA_AC_SLAVE__INPUT_CHARGING_CURRENT:%d\n",
+ 			TA_AC_SLAVE__INPUT_CHARGING_CURRENT);
+ 		info->data.chg2_ta_ac_charger_input_current =
+ 						TA_AC_SLAVE__INPUT_CHARGING_CURRENT;
+@@ -2913,7 +2913,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.chg1_ta_ac_charger_current = val;
+ 	} else {
+-		chr_err("use default TA_AC_MASTER_CHARGING_CURRENT:%d\n",
++		chr_info("use default TA_AC_MASTER_CHARGING_CURRENT:%d\n",
+ 			TA_AC_MASTER_CHARGING_CURRENT);
+ 		info->data.chg1_ta_ac_charger_current =
+ 						TA_AC_MASTER_CHARGING_CURRENT;
+@@ -2923,7 +2923,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.chg2_ta_ac_charger_current = val;
+ 	} else {
+-		chr_err("use default TA_AC_SLAVE_CHARGING_CURRENT:%d\n",
++		chr_info("use default TA_AC_SLAVE_CHARGING_CURRENT:%d\n",
+ 			TA_AC_SLAVE_CHARGING_CURRENT);
+ 		info->data.chg2_ta_ac_charger_current =
+ 						TA_AC_SLAVE_CHARGING_CURRENT;
+@@ -2934,7 +2934,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.chg2_eff = val;
+ 	} else {
+-		chr_err("use default CHG2_EFF:%d\n", CHG2_EFF);
++		chr_info("use default CHG2_EFF:%d\n", CHG2_EFF);
+ 		info->data.chg2_eff = CHG2_EFF;
+ 	}
+ 
+@@ -2944,7 +2944,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.slave_mivr_diff = val;
+ 	} else {
+-		chr_err("use default SLAVE_MIVR_DIFF:%d\n", SLAVE_MIVR_DIFF);
++		chr_info("use default SLAVE_MIVR_DIFF:%d\n", SLAVE_MIVR_DIFF);
+ 		info->data.slave_mivr_diff = SLAVE_MIVR_DIFF;
+ 	}
+ 
+@@ -2952,7 +2952,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 	if (of_property_read_u32(np, "chg2_eff", &val) >= 0)
+ 		info->data.chg2_eff = val;
+ 	else {
+-		chr_err("use default CHG2_EFF:%d\n", CHG2_EFF);
++		chr_info("use default CHG2_EFF:%d\n", CHG2_EFF);
+ 		info->data.chg2_eff = CHG2_EFF;
+ 	}
+ 
+@@ -2963,7 +2963,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.cable_imp_threshold = val;
+ 	} else {
+-		chr_err("use default CABLE_IMP_THRESHOLD:%d\n",
++		chr_info("use default CABLE_IMP_THRESHOLD:%d\n",
+ 			CABLE_IMP_THRESHOLD);
+ 		info->data.cable_imp_threshold = CABLE_IMP_THRESHOLD;
+ 	}
+@@ -2972,7 +2972,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.vbat_cable_imp_threshold = val;
+ 	} else {
+-		chr_err("use default VBAT_CABLE_IMP_THRESHOLD:%d\n",
++		chr_info("use default VBAT_CABLE_IMP_THRESHOLD:%d\n",
+ 			VBAT_CABLE_IMP_THRESHOLD);
+ 		info->data.vbat_cable_imp_threshold = VBAT_CABLE_IMP_THRESHOLD;
+ 	}
+@@ -2982,7 +2982,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.bif_threshold1 = val;
+ 	} else {
+-		chr_err("use default BIF_THRESHOLD1:%d\n",
++		chr_info("use default BIF_THRESHOLD1:%d\n",
+ 			BIF_THRESHOLD1);
+ 		info->data.bif_threshold1 = BIF_THRESHOLD1;
+ 	}
+@@ -2991,7 +2991,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.bif_threshold2 = val;
+ 	} else {
+-		chr_err("use default BIF_THRESHOLD2:%d\n",
++		chr_info("use default BIF_THRESHOLD2:%d\n",
+ 			BIF_THRESHOLD2);
+ 		info->data.bif_threshold2 = BIF_THRESHOLD2;
+ 	}
+@@ -3000,7 +3000,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.bif_cv_under_threshold2 = val;
+ 	} else {
+-		chr_err("use default BIF_CV_UNDER_THRESHOLD2:%d\n",
++		chr_info("use default BIF_CV_UNDER_THRESHOLD2:%d\n",
+ 			BIF_CV_UNDER_THRESHOLD2);
+ 		info->data.bif_cv_under_threshold2 = BIF_CV_UNDER_THRESHOLD2;
+ 	}
+@@ -3014,7 +3014,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.max_charging_time = val;
+ 	} else {
+-		chr_err("use default MAX_CHARGING_TIME:%d\n",
++		chr_info("use default MAX_CHARGING_TIME:%d\n",
+ 			MAX_CHARGING_TIME);
+ 		info->data.max_charging_time = MAX_CHARGING_TIME;
+ 	}
+@@ -3023,12 +3023,12 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
+ 		>= 0) {
+ 		info->data.bc12_charger = val;
+ 	} else {
+-		chr_err("use default BC12_CHARGER:%d\n",
++		chr_info("use default BC12_CHARGER:%d\n",
+ 			DEFAULT_BC12_CHARGER);
+ 		info->data.bc12_charger = DEFAULT_BC12_CHARGER;
+ 	}
+ 
+-	chr_err("algorithm name:%s\n", info->algorithm_name);
++	chr_info("algorithm name:%s\n", info->algorithm_name);
+ 
+ 	if (of_find_property(np, "qcom,thermal-mitigation-dcp", &byte_len)) {
+ 		info->thermal_mitigation_dcp = devm_kzalloc(dev, byte_len,
+@@ -3859,14 +3859,14 @@ void notify_adapter_event(enum adapter_type type, enum adapter_event evt,
+ {
+ 	struct mt_charger	*mt_chg = power_supply_get_drvdata(pinfo->usb_psy);
+ 
+-	chr_err("%s %d %d\n", __func__, type, evt);
++	chr_info("%s %d %d\n", __func__, type, evt);
+ 
+ 	switch (type) {
+ 	case MTK_PD_ADAPTER:
+ 		switch (evt) {
+ 		case  MTK_PD_CONNECT_NONE:
+ 			mutex_lock(&pinfo->charger_pd_lock);
+-			chr_err("PD Notify Detach\n");
++			chr_info("PD Notify Detach\n");
+ 			pinfo->pd_type = MTK_PD_CONNECT_NONE;
+ 			mutex_unlock(&pinfo->charger_pd_lock);
+ 			/* reset PE40 */
+@@ -3874,7 +3874,7 @@ void notify_adapter_event(enum adapter_type type, enum adapter_event evt,
+ 
+ 		case MTK_PD_CONNECT_HARD_RESET:
+ 			mutex_lock(&pinfo->charger_pd_lock);
+-			chr_err("PD Notify HardReset\n");
++			chr_info("PD Notify HardReset\n");
+ 			pinfo->pd_type = MTK_PD_CONNECT_NONE;
+ 			pinfo->pd_reset = true;
+ 			mutex_unlock(&pinfo->charger_pd_lock);
+@@ -3885,7 +3885,7 @@ void notify_adapter_event(enum adapter_type type, enum adapter_event evt,
+ 
+ 		case MTK_PD_CONNECT_PE_READY_SNK:
+ 			mutex_lock(&pinfo->charger_pd_lock);
+-			chr_err("PD Notify fixe voltage ready\n");
++			chr_info("PD Notify fixe voltage ready\n");
+ 			pinfo->pd_type = MTK_PD_CONNECT_PE_READY_SNK;
+ 			mutex_unlock(&pinfo->charger_pd_lock);
+ 			charger_dev_enable_hvdcp_det(pinfo->chg2_dev, false);
+@@ -3896,7 +3896,7 @@ void notify_adapter_event(enum adapter_type type, enum adapter_event evt,
+ 
+ 		case MTK_PD_CONNECT_PE_READY_SNK_PD30:
+ 			mutex_lock(&pinfo->charger_pd_lock);
+-			chr_err("PD Notify PD30 ready\r\n");
++			chr_info("PD Notify PD30 ready\r\n");
+ 			pinfo->pd_type = MTK_PD_CONNECT_PE_READY_SNK_PD30;
+ 			mutex_unlock(&pinfo->charger_pd_lock);
+ 			charger_dev_enable_hvdcp_det(pinfo->chg2_dev, false);
+@@ -3907,7 +3907,7 @@ void notify_adapter_event(enum adapter_type type, enum adapter_event evt,
+ 
+ 		case MTK_PD_CONNECT_PE_READY_SNK_APDO:
+ 			mutex_lock(&pinfo->charger_pd_lock);
+-			chr_err("PD Notify APDO Ready\n");
++			chr_info("PD Notify APDO Ready\n");
+ 			pinfo->pd_type = MTK_PD_CONNECT_PE_READY_SNK_APDO;
+ 			mutex_unlock(&pinfo->charger_pd_lock);
+ 			charger_dev_enable_hvdcp_det(pinfo->chg2_dev, false);
+@@ -3919,7 +3919,7 @@ void notify_adapter_event(enum adapter_type type, enum adapter_event evt,
+ 
+ 		case MTK_PD_CONNECT_TYPEC_ONLY_SNK:
+ 			mutex_lock(&pinfo->charger_pd_lock);
+-			chr_err("PD Notify Type-C Ready\n");
++			chr_info("PD Notify Type-C Ready\n");
+ 			pinfo->pd_type = MTK_PD_CONNECT_TYPEC_ONLY_SNK;
+ 			mutex_unlock(&pinfo->charger_pd_lock);
+ 			/* type C is ready */
+@@ -3938,14 +3938,14 @@ void notify_adapter_event(enum adapter_type type, enum adapter_event evt,
+ 			mtk_chgstat_notify(pinfo);
+ 			break;
+ 		case MTK_RA_DETECT:
+-			chr_err("ra detected = %d\n", *(bool *)val);
++			chr_info("ra detected = %d\n", *(bool *)val);
+ 			mutex_lock(&pinfo->charger_pd_lock);
+ 			pinfo->ra_detected = *(bool *)val;
+ 			mutex_unlock(&pinfo->charger_pd_lock);
+ 			power_supply_changed(pinfo->usb_psy);
+ 			break;
+ 		case MTK_WIRELESS_CHARGER:
+-			chr_err("is wireless charger = %d\n", *(bool *)val);
++			chr_info("is wireless charger = %d\n", *(bool *)val);
+ 			mutex_lock(&pinfo->charger_pd_lock);
+ 			pinfo->is_wireless_charger = *(bool *)val;
+ 			mutex_unlock(&pinfo->charger_pd_lock);
+@@ -3976,14 +3976,14 @@ static int pd_tcp_notifier_call(struct notifier_block *pnb,
+ 	pinfo = container_of(pnb, struct charger_manager, pd_nb);
+ 	mt_chg = power_supply_get_drvdata(pinfo->usb_psy);
+ 
+-	chr_err("PD charger event:%d %d\n", (int)event,
++	chr_info("PD charger event:%d %d\n", (int)event,
+ 		(int)noti->pd_state.connected);
+ 	switch (event) {
+ 	case TCP_NOTIFY_PD_STATE:
+ 		switch (noti->pd_state.connected) {
+ 		case  PD_CONNECT_NONE:
+ 			mutex_lock(&pinfo->charger_pd_lock);
+-			chr_err("PD Notify Detach\n");
++			chr_info("PD Notify Detach\n");
+ 			pinfo->pd_type = PD_CONNECT_NONE;
+ 			mutex_unlock(&pinfo->charger_pd_lock);
+ 			/* reset PE40 */
+@@ -3991,7 +3991,7 @@ static int pd_tcp_notifier_call(struct notifier_block *pnb,
+ 
+ 		case PD_CONNECT_HARD_RESET:
+ 			mutex_lock(&pinfo->charger_pd_lock);
+-			chr_err("PD Notify HardReset\n");
++			chr_info("PD Notify HardReset\n");
+ 			pinfo->pd_type = PD_CONNECT_NONE;
+ 			pinfo->pd_reset = true;
+ 			mutex_unlock(&pinfo->charger_pd_lock);
+@@ -4001,7 +4001,7 @@ static int pd_tcp_notifier_call(struct notifier_block *pnb,
+ 
+ 		case PD_CONNECT_PE_READY_SNK:
+ 			mutex_lock(&pinfo->charger_pd_lock);
+-			chr_err("PD Notify fixe voltage ready\n");
++			chr_info("PD Notify fixe voltage ready\n");
+ 			pinfo->pd_type = PD_CONNECT_PE_READY_SNK;
+ 			mutex_unlock(&pinfo->charger_pd_lock);
+ 			charger_dev_enable_hvdcp_det(info->chg2_dev, false);
+@@ -4012,7 +4012,7 @@ static int pd_tcp_notifier_call(struct notifier_block *pnb,
+ 
+ 		case PD_CONNECT_PE_READY_SNK_PD30:
+ 			mutex_lock(&pinfo->charger_pd_lock);
+-			chr_err("PD Notify PD30 ready\r\n");
++			chr_info("PD Notify PD30 ready\r\n");
+ 			pinfo->pd_type = PD_CONNECT_PE_READY_SNK_PD30;
+ 			mutex_unlock(&pinfo->charger_pd_lock);
+ 			charger_dev_enable_hvdcp_det(info->chg2_dev, false);
+@@ -4023,7 +4023,7 @@ static int pd_tcp_notifier_call(struct notifier_block *pnb,
+ 
+ 		case PD_CONNECT_PE_READY_SNK_APDO:
+ 			mutex_lock(&pinfo->charger_pd_lock);
+-			chr_err("PD Notify APDO Ready\n");
++			chr_info("PD Notify APDO Ready\n");
+ 			pinfo->pd_type = PD_CONNECT_PE_READY_SNK_APDO;
+ 			mutex_unlock(&pinfo->charger_pd_lock);
+ 			/* PE40 is ready */
+@@ -4035,7 +4035,7 @@ static int pd_tcp_notifier_call(struct notifier_block *pnb,
+ 
+ 		case PD_CONNECT_TYPEC_ONLY_SNK:
+ 			mutex_lock(&pinfo->charger_pd_lock);
+-			chr_err("PD Notify Type-C Ready\n");
++			chr_info("PD Notify Type-C Ready\n");
+ 			pinfo->pd_type = PD_CONNECT_TYPEC_ONLY_SNK;
+ 			mutex_unlock(&pinfo->charger_pd_lock);
+ 			/* type C is ready */
+@@ -4043,11 +4043,11 @@ static int pd_tcp_notifier_call(struct notifier_block *pnb,
+ 			break;
+ 		};
+ 	case TCP_NOTIFY_RA_DETECT:
+-		chr_err("One ra detected = %d\n", noti->ra_detect.detected);
++		chr_info("One ra detected = %d\n", noti->ra_detect.detected);
+ 		/* To do */
+ 		break;
+ 	case TCP_NOTIFY_WIRELESS_CHARGER:
+-		chr_err("is wireless charger = %d\n",
++		chr_info("is wireless charger = %d\n",
+ 			noti->wireless_charger.is_wireless_charger);
+ 		/* To do */
+ 		break;
+@@ -4170,7 +4170,7 @@ static int mtk_charger_probe(struct platform_device *pdev)
+ 	struct charger_consumer *ptr;
+ 	int ret;
+ 
+-	chr_err("%s: starts\n", __func__);
++	chr_info("%s: starts\n", __func__);
+ 
+ 	info = devm_kzalloc(&pdev->dev, sizeof(*info), GFP_KERNEL);
+ 	if (!info)
+@@ -4228,7 +4228,7 @@ static int mtk_charger_probe(struct platform_device *pdev)
+ 
+ 	info->pd_adapter = get_adapter_by_name("pd_adapter");
+ 	if (info->pd_adapter)
+-		chr_err("Found PD adapter [%s]\n",
++		chr_info("Found PD adapter [%s]\n",
+ 			info->pd_adapter->props.alias_name);
+ 	else
+ 		chr_err("*** Error : can't find PD adapter ***\n");
+diff --git a/drivers/power/supply/mediatek/charger_begonia/mtk_charger_intf.h b/drivers/power/supply/mediatek/charger_begonia/mtk_charger_intf.h
+index 51c90b841..fefdb2836 100644
+--- a/drivers/power/supply/mediatek/charger_begonia/mtk_charger_intf.h
++++ b/drivers/power/supply/mediatek/charger_begonia/mtk_charger_intf.h
+@@ -55,10 +55,14 @@ do {								\
+ 	}							\
+ } while (0)
+ 
++#ifdef CONFIG_SULTAN_NO_LOGS
++#define chr_info(fmt, args...) pr_info(fmt, ##args)
++#define chr_debug(fmt, args...) pr_debug(fmt, ##args)
++#else
+ #define chr_info(fmt, args...)					\
+ do {								\
+-	if (chr_get_debug_level() >= CHRLOG_ERROR_LEVEL) {	\
+-		pr_err(fmt, ##args);		\
++	if (chr_get_debug_level() >= CHRLOG_DEBUG_LEVEL) {	\
++		pr_info(fmt, ##args);				\
+ 	}							\
+ } while (0)
+ 
+@@ -68,6 +72,7 @@ do {								\
+ 		pr_debug(fmt, ##args);				\
+ 	}							\
+ } while (0)
++#endif
+ 
+ #define CHR_CC		(0x0001)
+ #define CHR_TOPOFF	(0x0002)
+diff --git a/drivers/power/supply/mediatek/charger_begonia/mtk_pd_adapter.c b/drivers/power/supply/mediatek/charger_begonia/mtk_pd_adapter.c
+index f07a88aae..6eb29eb0c 100644
+--- a/drivers/power/supply/mediatek/charger_begonia/mtk_pd_adapter.c
++++ b/drivers/power/supply/mediatek/charger_begonia/mtk_pd_adapter.c
+@@ -71,7 +71,7 @@ static int pd_tcp_notifier_call(struct notifier_block *pnb,
+ 
+ 	pinfo = container_of(pnb, struct mtk_pd_adapter_info, pd_nb);
+ 
+-	chr_err("PD charger event:%d %d\n", (int)event,
++	chr_info("PD charger event:%d %d\n", (int)event,
+ 		(int)noti->pd_state.connected);
+ 	switch (event) {
+ 	case TCP_NOTIFY_PD_STATE:
+@@ -169,7 +169,7 @@ static int pd_set_cap(struct adapter_device *dev, enum adapter_cap_type type,
+ 	int tcpm_ret = TCPM_SUCCESS;
+ 	struct mtk_pd_adapter_info *info;
+ 
+-	chr_err("[%s] type:%d mV:%d mA:%d\n",
++	chr_info("[%s] type:%d mV:%d mA:%d\n",
+ 		__func__, type, mV, mA);
+ 
+ 
+@@ -192,8 +192,12 @@ static int pd_set_cap(struct adapter_device *dev, enum adapter_cap_type type,
+ 					mA, NULL);
+ 	}
+ 
+-	chr_err("[%s] type:%d mV:%d mA:%d ret:%d\n",
+-		__func__, type, mV, mA, tcpm_ret);
++	if (tcpm_ret == TCPM_SUCCESS)
++		chr_info("[%s] type:%d mV:%d mA:%d ret:%d\n",
++			__func__, type, mV, mA, tcpm_ret);
++	else
++		chr_err("[%s] type:%d mV:%d mA:%d ret:%d\n",
++			__func__, type, mV, mA, tcpm_ret);
+ 
+ 
+ 	if (tcpm_ret == TCP_DPM_RET_REJECT)
+@@ -310,7 +314,7 @@ static int pd_get_cap(struct adapter_device *dev,
+ 			tacap->type[idx] = MTK_PD_APDO;
+ 
+ 			idx++;
+-			chr_err("pps_boundary[%d], %d mv ~ %d mv, %d ma pl:%d\n",
++			chr_info("pps_boundary[%d], %d mv ~ %d mv, %d ma pl:%d\n",
+ 				cap_i,
+ 				apdo_cap.min_mv, apdo_cap.max_mv,
+ 				apdo_cap.ma, apdo_cap.pwr_limit);
+@@ -322,7 +326,7 @@ static int pd_get_cap(struct adapter_device *dev,
+ 		tacap->nr = idx;
+ 
+ 		for (i = 0; i < tacap->nr; i++) {
+-			chr_err("pps_cap[%d:%d], %d mv ~ %d mv, %d ma pl:%d pdp:%d\n",
++			chr_info("pps_cap[%d:%d], %d mv ~ %d mv, %d ma pl:%d pdp:%d\n",
+ 				i, (int)tacap->nr, tacap->min_mv[i],
+ 				tacap->max_mv[i], tacap->ma[i],
+ 				tacap->pwr_limit[i], tacap->pdp);
+@@ -339,7 +343,7 @@ static int pd_get_cap(struct adapter_device *dev,
+ 		if (pd_cap.nr != 0) {
+ 			tacap->nr = pd_cap.nr;
+ 			tacap->selected_cap_idx = pd_cap.selected_cap_idx - 1;
+-			chr_err("[%s] nr:%d idx:%d\n",
++			chr_info("[%s] nr:%d idx:%d\n",
+ 			__func__, pd_cap.nr, pd_cap.selected_cap_idx - 1);
+ 			for (i = 0; i < pd_cap.nr; i++) {
+ 				tacap->ma[i] = pd_cap.ma[i];
+@@ -355,7 +359,7 @@ static int pd_get_cap(struct adapter_device *dev,
+ 					tacap->type[i] = MTK_CAP_TYPE_UNKNOWN;
+ 				tacap->type[i] = pd_cap.type[i];
+ 
+-				chr_err("[%s]:%d mv:[%d,%d] %d max:%d min:%d type:%d %d\n",
++				chr_info("[%s]:%d mv:[%d,%d] %d max:%d min:%d type:%d %d\n",
+ 					__func__, i, tacap->min_mv[i],
+ 					tacap->max_mv[i], tacap->ma[i],
+ 					tacap->maxwatt[i], tacap->minwatt[i],
+@@ -380,7 +384,7 @@ static int adapter_parse_dt(struct mtk_pd_adapter_info *info,
+ {
+ 	struct device_node *np = dev->of_node;
+ 
+-	chr_err("%s\n", __func__);
++	chr_info("%s\n", __func__);
+ 
+ 	if (!np) {
+ 		chr_err("%s: no device node\n", __func__);
+@@ -400,7 +404,7 @@ static int mtk_pd_adapter_probe(struct platform_device *pdev)
+ 	struct mtk_pd_adapter_info *info = NULL;
+ 	static bool is_deferred;
+ 
+-	chr_err("%s\n", __func__);
++	chr_info("%s\n", __func__);
+ 
+ 	info = devm_kzalloc(&pdev->dev, sizeof(struct mtk_pd_adapter_info),
+ 			GFP_KERNEL);
+diff --git a/drivers/power/supply/mediatek/charger_begonia/mtk_pdc_intf.c b/drivers/power/supply/mediatek/charger_begonia/mtk_pdc_intf.c
+index 59755ab77..9e9e8d277 100644
+--- a/drivers/power/supply/mediatek/charger_begonia/mtk_pdc_intf.c
++++ b/drivers/power/supply/mediatek/charger_begonia/mtk_pdc_intf.c
+@@ -39,7 +39,7 @@ int mtk_pdc_set_mivr(struct charger_manager *info, int uV)
+ 
+ 	ret = charger_dev_set_mivr(info->chg1_dev, uV);
+ 	if (ret < 0)
+-		chr_err("%s: failed, ret = %d\n", __func__, ret);
++		pr_err_ratelimited("%s: failed, ret = %d\n", __func__, ret);
+ 
+ 	if (info->chg2_dev) {
+ 		charger_dev_is_chip_enabled(info->chg2_dev,
+@@ -76,8 +76,6 @@ void mtk_pdc_check_cable_impedance(struct charger_manager *pinfo)
+ 	charger_dev_set_charging_current(pinfo->chg1_dev, 2500000);
+ 	mdelay(240);
+ 	ret = mtk_pdc_set_mivr(pinfo, pinfo->data.min_charger_voltage);
+-	if (ret < 0)
+-		chr_err("%s: failed, ret = %d\n", __func__, ret);
+ 
+ 	get_monotonic_boottime(&ptime[1]);
+ 	diff = timespec_sub(ptime[1], ptime[0]);
+@@ -110,17 +108,16 @@ void mtk_pdc_check_cable_impedance(struct charger_manager *pinfo)
+ 	 */
+ 	cable_imp = (abs(vchr1 - vchr2) * 10) / (7400 - 4625);
+ 
+-	chr_err("%s: cable_imp:%d mohm, vchr1:%d, vchr2:%d, time:%ld\n",
++	chr_info("%s: cable_imp:%d mohm, vchr1:%d, vchr2:%d, time:%ld\n",
+ 		 __func__, cable_imp, vchr1 / 1000, vchr2 / 1000, diff.tv_nsec);
+ 
+-	chr_err("cable_imp:%d threshold:%d s:%d\n", cable_imp,
++	chr_info("cable_imp:%d threshold:%d s:%d\n", cable_imp,
+ 		pinfo->data.cable_imp_threshold, mivr_state);
+ 
+ 	return;
+ 
+ end:
+-	chr_err("%s fail\n",
+-		__func__);
++	pr_err_ratelimited("%s: cable impedance measurement failed\n", __func__);
+ }
+ 
+ 
+@@ -175,7 +172,7 @@ int mtk_pdc_get_max_watt(struct charger_manager *info)
+ 
+ 		info->pdc.pdc_max_watt = vbat * charging_current;
+ 	}
+-	chr_err("[%s]watt:%d:%d vbat:%d c:%d=>\n", __func__,
++	chr_info("[%s]watt:%d:%d vbat:%d c:%d=>\n", __func__,
+ 		info->pdc.pdc_max_watt_setting,
+ 		info->pdc.pdc_max_watt, vbat, charging_current);
+ 
+@@ -199,7 +196,7 @@ int mtk_pdc_get_idx(struct charger_manager *info, int selected_idx,
+ 	idx = selected_idx;
+ 
+ 	if (idx < 0) {
+-		chr_err("[%s] invalid idx:%d\n", __func__, idx);
++		pr_err_ratelimited("[%s] invalid idx:%d\n", __func__, idx);
+ 		*boost_idx = 0;
+ 		*buck_idx = 0;
+ 		return -1;
+@@ -402,9 +399,14 @@ int mtk_pdc_setup(struct charger_manager *info, int idx)
+ 		msleep(info->data.set_cap_delay);
+ 	}
+ 
+-	chr_err("[%s]idx:%d:%d:%d:%d vbus:%d cur:%d ret:%d\n", __func__,
+-		pd->pd_idx, idx, pd->pd_boost_idx, pd->pd_buck_idx,
+-		pd->cap.max_mv[idx], pd->cap.ma[idx], ret);
++	if (ret == MTK_ADAPTER_OK)
++		chr_info("[%s]idx:%d:%d:%d:%d vbus:%d cur:%d ret:%d\n", __func__,
++			pd->pd_idx, idx, pd->pd_boost_idx, pd->pd_buck_idx,
++			pd->cap.max_mv[idx], pd->cap.ma[idx], ret);
++	else
++		pr_err_ratelimited("[%s]idx:%d:%d:%d:%d vbus:%d cur:%d ret:%d\n", __func__,
++			pd->pd_idx, idx, pd->pd_boost_idx, pd->pd_buck_idx,
++			pd->cap.max_mv[idx], pd->cap.ma[idx], ret);
+ 
+ 
+ 	return ret;
+@@ -448,7 +450,7 @@ void mtk_pdc_get_cap_max_watt(struct charger_manager *info)
+ 			idx = best_within_idx;
+ 			pd->pd_cap_max_watt = best_within_watt;
+ 		}
+-		chr_err("[%s]idx:%d vbus:%d %d maxwatt:%d\n", __func__,
++		chr_info("[%s]idx:%d vbus:%d %d maxwatt:%d\n", __func__,
+ 			idx, cap->min_mv[idx], cap->max_mv[idx],
+ 			pd->pd_cap_max_watt);
+ 	}
+@@ -475,7 +477,7 @@ void mtk_pdc_get_reset_idx(struct charger_manager *info)
+ 			idx = i;
+ 		}
+ 		pd->pd_reset_idx = idx;
+-		chr_err("[%s]reset idx:%d vbus:%d %d\n", __func__,
++		chr_info("[%s]reset idx:%d vbus:%d %d\n", __func__,
+ 			idx, cap->min_mv[idx], cap->max_mv[idx]);
+ 	}
+ }
+@@ -484,7 +486,7 @@ void mtk_pdc_reset(struct charger_manager *info)
+ {
+ 	struct mtk_pdc *pd = &info->pdc;
+ 
+-	chr_err("%s: reset to default profile\n", __func__);
++	chr_info("%s: reset to default profile\n", __func__);
+ 	mtk_pdc_init_table(info);
+ 	mtk_pdc_get_reset_idx(info);
+ 	mtk_pdc_setup(info, pd->pd_reset_idx);
+@@ -522,14 +524,14 @@ int mtk_pdc_get_setting(struct charger_manager *info, int *newvbus, int *newcur,
+ 
+ 	ret = charger_dev_get_ibus(info->chg1_dev, &ibus);
+ 	if (ret < 0) {
+-		chr_err("[%s] get ibus fail, keep default voltage\n", __func__);
++		pr_warn_ratelimited("[%s] get ibus failed; keeping default voltage\n", __func__);
+ 		return -1;
+ 	}
+ 
+ 	if (info->data.parallel_vbus) {
+ 		ret = charger_dev_get_ibat(info->chg1_dev, &chg1_ibat);
+ 		if (ret < 0)
+-			chr_err("[%s] get ibat fail\n", __func__);
++			pr_warn_ratelimited("[%s] get ibat failed\n", __func__);
+ 
+ 		ret = charger_dev_get_ibat(info->chg2_dev, &chg2_ibat);
+ 		if (ret < 0) {
+@@ -543,14 +545,14 @@ int mtk_pdc_get_setting(struct charger_manager *info, int *newvbus, int *newcur,
+ 			chg2_watt = chg2_ibat / 1000 * battery_get_bat_voltage()
+ 					/ info->data.chg2_eff * 100;
+ 
+-		chr_err("[%s] chg2_watt:%d ibat2:%d ibat1:%d ibat:%d\n",
++		chr_info("[%s] chg2_watt:%d ibat2:%d ibat1:%d ibat:%d\n",
+ 			__func__, chg2_watt, chg2_ibat, chg1_ibat, ibat * 100);
+ 	}
+ 
+ 	if (info->data.parallel_vbus) {
+ 		ret = charger_dev_get_ibat(info->chg1_dev, &chg1_ibat);
+ 		if (ret < 0) {
+-			chr_err("[%s] get ibat fail\n", __func__);
++			pr_warn_ratelimited("[%s] get ibat failed\n", __func__);
+ 		}
+ 
+ 		ret = charger_dev_get_ibat(info->chg2_dev, &chg2_ibat);
+@@ -565,7 +567,7 @@ int mtk_pdc_get_setting(struct charger_manager *info, int *newvbus, int *newcur,
+ 			chg2_watt = chg2_ibat / 1000 * battery_get_bat_voltage()
+ 					/ info->data.chg2_eff * 100;
+ 
+-		chr_err("[%s] chg2_watt:%d ibat2:%d ibat1:%d ibat:%d\n",
++		chr_info("[%s] chg2_watt:%d ibat2:%d ibat1:%d ibat:%d\n",
+ 			__func__, chg2_watt, chg2_ibat, chg1_ibat, ibat * 100);
+ 	}
+ 
+@@ -620,13 +622,13 @@ int mtk_pdc_get_setting(struct charger_manager *info, int *newvbus, int *newcur,
+ 	*newvbus = cap->max_mv[*newidx];
+ 	*newcur = mtk_pdc_target_ma(info, *newidx);
+ 
+-	chr_err("[%s]watt:%d,%d,%d up:%d,%d vbus:%d ibus:%d, mivr:%d,%d\n",
++	chr_info("[%s]watt:%d,%d,%d up:%d,%d vbus:%d ibus:%d, mivr:%d,%d\n",
+ 		__func__,
+ 		pd_max_watt, now_max_watt, pd_min_watt,
+ 		boost, buck,
+ 		vbus, ibus, chg1_mivr, chg2_mivr);
+ 
+-	chr_err("[%s]vbus:%d:%d:%d current:%d idx:%d default_idx:%d\n",
++	chr_info("[%s]vbus:%d:%d:%d current:%d idx:%d default_idx:%d\n",
+ 		__func__, pd->vbus_h, pd->vbus_l, *newvbus,
+ 		*newcur, *newidx, selected_idx);
+ 
+@@ -655,7 +657,7 @@ void mtk_pdc_init_table(struct charger_manager *info)
+ 	else
+ 		chr_err("mtk_is_pdc_ready is fail\n");
+ 
+-	chr_err("[%s] nr:%d default:%d\n", __func__, pd->cap.nr,
++	chr_info("[%s] nr:%d default:%d\n", __func__, pd->cap.nr,
+ 	pd->cap.selected_cap_idx);
+ }
+ 
+diff --git a/drivers/power/supply/mediatek/charger_begonia/mtk_pe40_intf.c b/drivers/power/supply/mediatek/charger_begonia/mtk_pe40_intf.c
+index 92fb22678..d2c065403 100644
+--- a/drivers/power/supply/mediatek/charger_begonia/mtk_pe40_intf.c
++++ b/drivers/power/supply/mediatek/charger_begonia/mtk_pe40_intf.c
+@@ -36,7 +36,7 @@ int mtk_pe40_set_mivr(struct charger_manager *pinfo, int uV)
+ 
+ 	ret = charger_dev_set_mivr(pinfo->chg1_dev, uV);
+ 	if (ret < 0)
+-		chr_err("%s: failed, ret = %d\n", __func__, ret);
++		pr_err_ratelimited("%s: failed, ret = %d\n", __func__, ret);
+ 
+ 	if (pinfo->chg2_dev) {
+ 		charger_dev_is_chip_enabled(pinfo->chg2_dev,
+@@ -70,7 +70,7 @@ int mtk_pe40_pd_1st_request(struct charger_manager *pinfo,
+ 	charger_dev_get_input_current(pinfo->chg1_dev, &oldmA);
+ 	oldmA = oldmA / 1000;
+ 
+-	chr_err("pe40_pd_req:vbus:%d ibus:%d input_current:%d %d\n",
++	chr_info("pe40_pd_req:vbus:%d ibus:%d input_current:%d %d\n",
+ 		adapter_mv, adapter_ma, ma, oldmA);
+ 
+ 	if (pinfo->data.parallel_vbus && (oldmA * 2 > ma)) {
+@@ -155,11 +155,14 @@ int mtk_pe40_pd_request(struct charger_manager *pinfo,
+ 	ret = adapter_dev_set_cap(pinfo->pd_adapter, MTK_PD_APDO,
+ 		adapter_mv, adapter_ma);
+ 
+-	chr_err("pe40_pd_req:vbus:%d ibus:%d input_current:%d ret:%d\n",
+-		adapter_mv, adapter_ma, ma, ret);
++	if (ret == MTK_ADAPTER_OK)
++		chr_info("pe40_pd_req:vbus:%d ibus:%d input_current:%d ret:%d\n",
++			adapter_mv, adapter_ma, ma, ret);
++	else
++		pr_err_ratelimited("pe40_pd_req:vbus:%d ibus:%d input_current:%d ret:%d\n",
++			adapter_mv, adapter_ma, ma, ret);
+ 
+ 	if (ret == MTK_ADAPTER_REJECT) {
+-		chr_err("pe40_pd_req: reject\n");
+ 
+ 		if (pe40->cap.pdp > 0 &&
+ 			adapter_mv * adapter_ma > pe40->cap.pdp * 1000000) {
+@@ -168,9 +171,14 @@ int mtk_pe40_pd_request(struct charger_manager *pinfo,
+ 			ret = adapter_dev_set_cap(pinfo->pd_adapter,
+ 				MTK_PD_APDO, adapter_mv, *adapter_ibus);
+ 
+-			chr_err("pe40_pd_req:vbus:%d new_ibus:%d pdp:%d ret:%d\n",
+-				adapter_mv, *adapter_ibus,
+-				pe40->cap.pdp, ret);
++			if (ret == MTK_ADAPTER_OK)
++				chr_info("pe40_pd_req:vbus:%d new_ibus:%d pdp:%d ret:%d\n",
++					adapter_mv, *adapter_ibus,
++					pe40->cap.pdp, ret);
++			else
++				pr_err_ratelimited("pe40_pd_req:vbus:%d new_ibus:%d pdp:%d ret:%d\n",
++					adapter_mv, *adapter_ibus,
++					pe40->cap.pdp, ret);
+ 
+ 			if (ret == MTK_ADAPTER_OK)
+ 				ret = MTK_ADAPTER_ADJUST;
+@@ -242,7 +250,7 @@ void mtk_pe40_reset(struct charger_manager *pinfo, bool enable)
+ 		charger_enable_vbus_ovp(pinfo, true);
+ 		pinfo->polling_interval = 10;
+ 		swchgalg->state = CHR_CC;
+-		chr_err("set TD true\n");
++		chr_info("set TD true\n");
+ 		charger_dev_enable_termination(pinfo->chg1_dev, true);
+ 	}
+ 
+@@ -267,7 +275,7 @@ void mtk_pe40_end(struct charger_manager *pinfo, int type, bool retry)
+ {
+ 	if (pinfo->enable_pe_4) {
+ 		mtk_pe40_reset(pinfo, retry);
+-		chr_err("%s:%d retry:%d\n", __func__, type, retry);
++		chr_info("%s:%d retry:%d\n", __func__, type, retry);
+ 	}
+ }
+ 
+@@ -320,7 +328,7 @@ int mtk_pe40_get_setting_by_watt(struct charger_manager *pinfo, int *voltage,
+ 		pe40->max_charger_ibus = max_ibus *
+ 					(100 - pinfo->data.ibus_err) / 100;
+ 
+-		chr_err("pe4: %d %d %d %d %d %d\n",
++		chr_info("pe4: %d %d %d %d %d %d\n",
+ 			pe40_cap->ma[i], pe40->max_ibus,
+ 			pinfo->pe4.input_current_limit / 1000,
+ 			pe40->pe4_input_current_limit / 1000,
+@@ -402,7 +410,7 @@ int mtk_pe40_get_setting_by_watt(struct charger_manager *pinfo, int *voltage,
+ 	*actual_current = ibus;
+ 	*adapter_ibus = ta_ibus;
+ 
+-	chr_err("%s:[%d,%d]%d vbus:%d ibus:%d aicl:%d current:%d %d\n",
++	chr_info("%s:[%d,%d]%d vbus:%d ibus:%d aicl:%d current:%d %d\n",
+ 		__func__,
+ 		idx, i,
+ 		watt, *voltage,
+@@ -464,7 +472,7 @@ int mtk_pe40_get_ibus(struct charger_manager *pinfo, u32 *ibus)
+ 		if (is_enable) {
+ 			ret = charger_dev_get_ibat(pinfo->chg1_dev, &chg1_ibat);
+ 			if (ret < 0)
+-				chr_err("[%s] get ibat fail\n", __func__);
++				pr_warn_ratelimited("[%s] get ibat failed\n", __func__);
+ 
+ 			ret = charger_dev_get_ibat(pinfo->chg2_dev, &chg2_ibat);
+ 			if (ret < 0) {
+@@ -482,7 +490,7 @@ int mtk_pe40_get_ibus(struct charger_manager *pinfo, u32 *ibus)
+ 		}
+ 		*ibus = chg1_ibus + chg2_ibus;
+ 
+-		chr_err("[%s] chg2_watt:%d ibat2:%d ibat1:%d ibat:%d ibus1:%d ibus2:%d ibus:%d\n",
++		chr_info("[%s] chg2_watt:%d ibat2:%d ibat1:%d ibat:%d ibus1:%d ibus2:%d ibus:%d\n",
+ 			__func__, chg2_watt, chg2_ibat, chg1_ibat, ibat * 100,
+ 			chg1_ibus, chg2_ibus, *ibus);
+ 	} else {
+@@ -504,7 +512,7 @@ bool mtk_pe40_is_ready(struct charger_manager *pinfo)
+ 
+ 	ret = mtk_pe40_get_ibus(pinfo, &ibus);
+ 
+-	chr_err("pe40_ready:%d hv:%d thermal:%d,%d tmp:%d,%d,%d pps:%d en:%d ibus:%d %d\n",
++	chr_info("pe40_ready:%d hv:%d thermal:%d,%d tmp:%d,%d,%d pps:%d en:%d ibus:%d %d\n",
+ 		pinfo->enable_pe_4,
+ 		pinfo->enable_hv_charging,
+ 		pdata->thermal_charging_current_limit,
+@@ -586,7 +594,7 @@ int mtk_pe40_get_init_watt(struct charger_manager *pinfo)
+ 
+ 	if (ret != 0 && ret != MTK_ADAPTER_REJECT &&
+ 			ret != MTK_ADAPTER_ADJUST) {
+-		chr_err("[pe40_i1] err:1 %d\n", ret);
++		pr_err_ratelimited("[pe40_i1] err:1 %d\n", ret);
+ 		return -1;
+ 	}
+ 
+@@ -611,7 +619,7 @@ int mtk_pe40_get_init_watt(struct charger_manager *pinfo)
+ 			input_current);
+ 
+ 		if (ret != 0 && ret != MTK_ADAPTER_ADJUST) {
+-			chr_err("[pe40_i1] err:2 %d\n", ret);
++			pr_err_ratelimited("[pe40_i1] err:2 %d\n", ret);
+ 			return -1;
+ 		}
+ 
+@@ -627,7 +635,7 @@ int mtk_pe40_get_init_watt(struct charger_manager *pinfo)
+ 						&is_chip_enable);
+ 		}
+ 
+-		chr_err("[pe40_vbus] vbus1:%d ibus1:%d vbus2:%d ibus2:%d watt:%d en:%d %d vbat:%d %d\n",
++		chr_info("[pe40_vbus] vbus1:%d ibus1:%d vbus2:%d ibus2:%d watt:%d en:%d %d vbat:%d %d\n",
+ 			vbus1, ibus1, vbus2, ibus2, voltage1 * ibus1, is_enable,
+ 			is_chip_enable, vbat1, vbat2);
+ 	}
+@@ -656,7 +664,7 @@ int mtk_pe40_init_state(struct charger_manager *pinfo)
+ 	if (pinfo->enable_hv_charging == false)
+ 		goto retry;
+ 
+-	chr_err("set TD false\n");
++	chr_info("set TD false\n");
+ 	charger_dev_enable_termination(pinfo->chg1_dev, false);
+ 
+ 	pmic_enable_hw_vbus_ovp(false);
+@@ -675,7 +683,7 @@ int mtk_pe40_init_state(struct charger_manager *pinfo)
+ 		actual_current);
+ 
+ 	if (ret != 0) {
+-		chr_err("[pe40_i0] err:1 %d\n", ret);
++		pr_err_ratelimited("[pe40_i0] err:1 %d\n", ret);
+ 		goto retry;
+ 	}
+ 
+@@ -702,11 +710,11 @@ int mtk_pe40_init_state(struct charger_manager *pinfo)
+ 	else if (ret == MTK_ADAPTER_NOT_SUPPORT)
+ 		pe40->can_query = false;
+ 	else if (ret != 0) {
+-		chr_err("[pe40_i0] err:2 %d\n", ret);
++		pr_err_ratelimited("[pe40_i0] err:2 %d\n", ret);
+ 		goto err;
+ 	}
+ 
+-	chr_err("[pe40_i0] can_query:%d ret:%d\n",
++	chr_info("[pe40_i0] can_query:%d ret:%d\n",
+ 		pe40->can_query,
+ 		ret);
+ 
+@@ -714,7 +722,7 @@ int mtk_pe40_init_state(struct charger_manager *pinfo)
+ 	pe40->TA_vbus = cap.output_mv;
+ 	pe40->vbus_cali = pe40->TA_vbus - pe40->pmic_vbus;
+ 
+-	chr_err("[pe40_i0]pmic_vbus:%d TA_vbus:%d cali:%d ibus:%d chip2:%d\n",
++	chr_info("[pe40_i0]pmic_vbus:%d TA_vbus:%d cali:%d ibus:%d chip2:%d\n",
+ 		pe40->pmic_vbus, pe40->TA_vbus, pe40->vbus_cali,
+ 		cap.output_ma, chg2_chip_enabled);
+ 
+@@ -737,7 +745,7 @@ int mtk_pe40_init_state(struct charger_manager *pinfo)
+ 	msleep(100);
+ 
+ 	if (cap.output_ma > 100) {
+-		chr_err("[pe40_i0] FOD fail :%d\n", cap.output_ma);
++		pr_err_ratelimited("[pe40_i0] FOD fail :%d\n", cap.output_ma);
+ 		goto err;
+ 	}
+ 
+@@ -750,7 +758,7 @@ int mtk_pe40_init_state(struct charger_manager *pinfo)
+ 					actual_current);
+ 
+ 		if (ret != 0 && ret != MTK_ADAPTER_ADJUST) {
+-			chr_err("[pe40_i0] err:3 %d\n", ret);
++			pr_err_ratelimited("[pe40_i0] err:3 %d\n", ret);
+ 			goto err;
+ 		}
+ 
+@@ -762,11 +770,11 @@ int mtk_pe40_init_state(struct charger_manager *pinfo)
+ 			ibus1 = ibus1 / 1000;
+ 			ret = pe40_get_output(pinfo, &cap1);
+ 			if (ret != 0) {
+-				chr_err("[pe40_i0] err:4 %d\n", ret);
++				pr_err_ratelimited("[pe40_i0] err:4 %d\n", ret);
+ 				goto err;
+ 			}
+ 
+-			chr_err("[pe40_i11]vbus:%d ibus:%d vbat:%d TA_vbus:%d TA_ibus:%d setting:%d %d\n",
++			chr_info("[pe40_i11]vbus:%d ibus:%d vbat:%d TA_vbus:%d TA_ibus:%d setting:%d %d\n",
+ 				vbus1, ibus1, vbat1,
+ 				cap1.output_mv, cap1.output_ma,
+ 				voltage, actual_current);
+@@ -784,7 +792,7 @@ int mtk_pe40_init_state(struct charger_manager *pinfo)
+ 					actual_current);
+ 
+ 		if (ret != 0 && ret != MTK_ADAPTER_ADJUST) {
+-			chr_err("[pe40_i0] err:5 %d\n", ret);
++			pr_err_ratelimited("[pe40_i0] err:5 %d\n", ret);
+ 			goto err;
+ 		}
+ 
+@@ -798,7 +806,7 @@ int mtk_pe40_init_state(struct charger_manager *pinfo)
+ 			if (ret != 0)
+ 				goto err;
+ 
+-			chr_err("[pe40_i12]vbus:%d ibus:%d vbat:%d TA_vbus:%d TA_ibus:%d setting:%d %d\n",
++			chr_info("[pe40_i12]vbus:%d ibus:%d vbat:%d TA_vbus:%d TA_ibus:%d setting:%d %d\n",
+ 				vbus2, ibus2, vbat2,
+ 				cap2.output_mv, cap2.output_ma,
+ 				voltage, actual_current);
+@@ -806,7 +814,7 @@ int mtk_pe40_init_state(struct charger_manager *pinfo)
+ 				break;
+ 		}
+ 
+-		chr_err("[pe40_i1]vbus:%d,%d,%d,%d ibus:%d,%d,%d,%d vbat:%d,%d\n",
++		chr_info("[pe40_i1]vbus:%d,%d,%d,%d ibus:%d,%d,%d,%d vbat:%d,%d\n",
+ 			vbus1, vbus2, cap1.output_mv, cap2.output_mv,
+ 			ibus1, ibus2, cap1.output_ma, cap2.output_ma,
+ 			vbat1, vbat2);
+@@ -832,11 +840,11 @@ int mtk_pe40_init_state(struct charger_manager *pinfo)
+ 		else if (pe40->r_cable_1 >= pinfo->data.pe40_r_cable_1a_lower)
+ 			pe40->pe4_input_current_limit = 1000000;
+ 
+-		chr_err("[pe40_i2]r_sw:%d r_cable:%d r_cable_1:%d r_cable_2:%d pe4_icl:%d\n",
++		chr_info("[pe40_i2]r_sw:%d r_cable:%d r_cable_1:%d r_cable_2:%d pe4_icl:%d\n",
+ 			pe40->r_sw, pe40->r_cable, pe40->r_cable_1,
+ 			pe40->r_cable_2, pe40->pe4_input_current_limit);
+ 		} else
+-			chr_err("TA does not support query\n");
++			chr_info("TA does not support query\n");
+ 
+ 	watt = mtk_pe40_get_init_watt(pinfo);
+ 	voltage = 0;
+@@ -848,7 +856,7 @@ int mtk_pe40_init_state(struct charger_manager *pinfo)
+ 
+ 	if (ret != 0 && ret != MTK_ADAPTER_REJECT &&
+ 			ret != MTK_ADAPTER_ADJUST) {
+-		chr_err("[pe40_i0] err:6 %d\n", ret);
++		pr_err_ratelimited("[pe40_i0] err:6 %d\n", ret);
+ 		goto err;
+ 	}
+ 
+@@ -892,7 +900,7 @@ int mtk_pe40_safety_check(struct charger_manager *pinfo)
+ 	/* vbus ov */
+ 	vbus = battery_get_vbus();
+ 	if (vbus - pe40->avbus >= 2000) {
+-		chr_err("[pe40_err]vbus ov :vbus:%d avbus:%d\n",
++		pr_err_ratelimited("[pe40_err]vbus ov :vbus:%d avbus:%d\n",
+ 			vbus, pe40->avbus);
+ 		goto err;
+ 	}
+@@ -901,13 +909,13 @@ int mtk_pe40_safety_check(struct charger_manager *pinfo)
+ 	if (pe40->can_query == true) {
+ 		ret = pe40_get_output(pinfo, &cap);
+ 		if (ret != 0) {
+-			chr_err("[pe40_err] err:1 %d\n", ret);
++			pr_err_ratelimited("[pe40_err] err:1 %d\n", ret);
+ 			goto err;
+ 		}
+ 
+ 		if (cap.output_mv != -1 &&
+ 			(cap.output_mv - vbus) > PE40_VBUS_IR_DROP_THRESHOLD) {
+-			chr_err("[pe40_err]vbus ov2 vbus:%d TAvbus:%d %d %d\n",
++			pr_err_ratelimited("[pe40_err]vbus ov2 vbus:%d TAvbus:%d %d %d\n",
+ 				vbus, cap.output_mv,
+ 				PE40_VBUS_IR_DROP_THRESHOLD,
+ 				(cap.output_mv - vbus) >
+@@ -917,7 +925,7 @@ int mtk_pe40_safety_check(struct charger_manager *pinfo)
+ 
+ 		/* TA V_BUS OVP */
+ 		if (cap.output_mv >= pe40->avbus * 12 / 10) {
+-			chr_err("[pe40_err]TA vbus ovp :vbus:%d avbus:%d\n",
++			pr_err_ratelimited("[pe40_err]TA vbus ovp :vbus:%d avbus:%d\n",
+ 				cap.output_mv, pe40->avbus);
+ 			goto err;
+ 		}
+@@ -932,34 +940,34 @@ int mtk_pe40_safety_check(struct charger_manager *pinfo)
+ 			ret != MTK_ADAPTER_NOT_SUPPORT &&
+ 			ret != MTK_ADAPTER_TIMEOUT) {
+ 			high_tmp_cnt++;
+-			chr_err("[pe40]TA Thermal:%d cnt:%d\n",
++			pr_warn_ratelimited("[pe40]TA Thermal:%d cnt:%d\n",
+ 				TAstatus.temperature, high_tmp_cnt);
+ 		} else if (ret == MTK_ADAPTER_TIMEOUT) {
+-			chr_err("[pe40]TA adapter_dev_get_status timeout\n");
++			pr_err_ratelimited("[pe40]TA adapter_dev_get_status timeout\n");
+ 			goto err;
+ 		} else
+ 			break;
+ 
+ 		if (high_tmp_cnt >= 3) {
+-			chr_err("[pe40_err]TA Thermal: %d thd:%d cnt:%d\n",
++			pr_warn_ratelimited("[pe40_err]TA Thermal: %d thd:%d cnt:%d\n",
+ 				TAstatus.temperature, 100, high_tmp_cnt);
+ 			goto err;
+ 		}
+ 	}
+ 
+ 	if (ret == MTK_ADAPTER_NOT_SUPPORT)
+-		chr_err("[pe40]TA adapter_dev_get_status not support\n");
++		chr_info("[pe40]TA adapter_dev_get_status not support\n");
+ 	else {
+ 		if (TAstatus.ocp || TAstatus.otp || TAstatus.ovp) {
+ 
+-			chr_err("[pe40_err]TA protect: ocp:%d otp:%d ovp:%d\n",
++			pr_err_ratelimited("[pe40_err]TA protect: ocp:%d otp:%d ovp:%d\n",
+ 				TAstatus.ocp,
+ 				TAstatus.otp,
+ 				TAstatus.ovp);
+ 			goto err;
+ 		}
+ 
+-		chr_err("PD_TA:TA protect: ocp:%d otp:%d ovp:%d tmp:%d\n",
++		chr_info("PD_TA:TA protect: ocp:%d otp:%d ovp:%d tmp:%d\n",
+ 			TAstatus.ocp,
+ 			TAstatus.otp,
+ 			TAstatus.ovp,
+@@ -971,7 +979,8 @@ int mtk_pe40_safety_check(struct charger_manager *pinfo)
+ 	if (tmp > pinfo->data.high_temp_to_leave_pe40 ||
+ 		tmp < pinfo->data.low_temp_to_leave_pe40) {
+ 
+-		chr_err("[pe40_err]tmp:%d threshold:%d %d\n",
++		pr_warn_ratelimited("[pe40] leaving PPS for battery temperature %d "
++			"(high threshold:%d, low threshold:%d)\n",
+ 			tmp, pinfo->data.high_temp_to_leave_pe40,
+ 			pinfo->data.low_temp_to_leave_pe40);
+ 		return 1;
+@@ -1059,7 +1068,7 @@ int mtk_pe40_cc_state(struct charger_manager *pinfo)
+ 	icl_threshold = 100;
+ 	max_watt = pe40->avbus * max_icl;
+ 
+-	chr_err("[pe40_cc]vbus:%d:%d,ibus:%d,cibus:%d,ibat:%d icl:%d:%d,ccl:%d,%d,vbat:%d,maxIbus:%d,mivr:%d,%d\n",
++	chr_info("[pe40_cc]vbus:%d:%d,ibus:%d,cibus:%d,ibat:%d icl:%d:%d,ccl:%d,%d,vbat:%d,maxIbus:%d,mivr:%d,%d\n",
+ 		pe40->avbus, vbus,
+ 		ibus,
+ 		compare_ibus,
+@@ -1115,7 +1124,7 @@ int mtk_pe40_cc_state(struct charger_manager *pinfo)
+ 		if (abs(pe40->avbus - oldavbus) >= 50) {
+ 			if (pe40->avbus > oldavbus && ibat > 2500 &&
+ 				input_current < 2000) {
+-				chr_err("[pe40_cc]skip request\n");
++				chr_info("[pe40_cc]skip request\n");
+ 				pe40->avbus = oldavbus;
+ 			} else {
+ 				ret = mtk_pe40_pd_request(pinfo, &pe40->avbus,
+diff --git a/drivers/power/supply/mediatek/charger_begonia/smb1351-charger.c b/drivers/power/supply/mediatek/charger_begonia/smb1351-charger.c
+index dd3c4bc3f..9210d3cf9 100644
+--- a/drivers/power/supply/mediatek/charger_begonia/smb1351-charger.c
++++ b/drivers/power/supply/mediatek/charger_begonia/smb1351-charger.c
+@@ -1121,7 +1121,7 @@ static void apsd_update_work(struct work_struct *work)
+ 		if (chip->chg_type != CHARGER_UNKNOWN) {
+ 			chip->rerun_apsd_count = 0;
+ 			smb1351_psy_chg_type_changed(chip, false);
+-			pr_err("chg_type: %d. ra:%d rp:%d\n", chip->chg_type, cm->ra_detected, cm->rp_lvl);
++			pr_debug("chg_type: %d. ra:%d rp:%d\n", chip->chg_type, cm->ra_detected, cm->rp_lvl);
+ 		}
+ 	}
+ out:
+@@ -1166,7 +1166,7 @@ static void smb1351_chg_hvdcp_det_work(struct work_struct *work)
+ 			pr_debug("wireless_status hvdcp set null.\n");
+ 		}
+ 
+-		pr_err("QC charger detected. hvdcp= %x.wireless_status = %d\n",
++		pr_debug("QC charger detected. hvdcp= %x.wireless_status = %d\n",
+ 					hvdcp_status, cm->wireless_status);
+ 	}
+ 
+@@ -1181,7 +1181,7 @@ static void smb1351_chg_hvdcp_det_work(struct work_struct *work)
+ 		cm->hvdcp_type = chip->hvdcp_type;
+ 		chip->mt_chg->usb_desc.type = POWER_SUPPLY_TYPE_USB_HVDCP_3;
+ 		power_supply_changed(chip->usb_psy);
+-		pr_err("QC3 hvdcp_result = 0x%x. \n", hvdcp_result);
++		pr_debug("QC3 hvdcp_result = 0x%x. \n", hvdcp_result);
+ 	}
+ 	if (cm->hvdcp_type != HVDCP_3 &&
+ 		cm->hvdcp_check_count <= HVDCP_CHECK_COUNT_MAX - 1 &&
+@@ -1852,7 +1852,7 @@ static int smb1351_get_current_now(struct smb1351_charger *chip, union power_sup
+ 		if (chip->chg_current_set == 0)
+ 		val->intval = 0;
+ 	}
+-	pr_err("STATUS_3_REG：0x%02x, return current now= %d\n", reg, val->intval);
++	pr_debug("STATUS_3_REG：0x%02x, return current now= %d\n", reg, val->intval);
+ 	return rc;
+ }
+ 
+@@ -2055,7 +2055,7 @@ static int smb1351_enable_chip(struct charger_device *chg_dev, bool en)
+ 	u8 reg, mask = 0;
+ 	struct smb1351_charger *chip = dev_get_drvdata(&chg_dev->dev);
+ 
+-	pr_err("enable chip %d\n", en);
++	pr_debug("enable chip %d\n", en);
+ 
+ 	chip->chip_enable = en;
+ 	if (!en)
+@@ -2168,7 +2168,7 @@ static int smb1351_get_usbchg_current(struct charger_device *chg_dev, u32 *uA)
+ 	u8 reg = 0;
+ 	int rc = 0, i = 0;
+ 
+-	pr_err("get usbchg current.\n");
++	pr_debug("get usbchg current.\n");
+ 
+ 	rc = smb1351_read_reg(chip, CHG_CURRENT_CTRL_REG, &reg);
+ 	if (rc) {
+@@ -2188,7 +2188,7 @@ static int smb1351_set_usbchg_current(struct charger_device *chg_dev, u32 uA)
+ 	u8 reg = 0, mask = 0;
+ 	u32 current_ma = uA / 1000;
+ 
+-	pr_err("USB current_ma = %d\n", current_ma);
++	pr_debug("USB current_ma = %d\n", current_ma);
+ 
+ 	if (chip->chg_autonomous_mode) {
+ 		pr_debug("Charger in autonomous mode\n");
+@@ -2254,7 +2254,7 @@ static int smb1351_get_fastchg_current(struct charger_device *chg_dev, u32 *uA)
+ 	u8 reg, i;
+ 	int rc = 0;
+ 
+-	pr_err("get fastchg current\n");
++	pr_debug("get fastchg current\n");
+ 
+ 	rc = smb1351_read_reg(chip, STATUS_3_REG, &reg);
+ 	if (rc < 0) {
+@@ -2280,7 +2280,7 @@ static int smb1351_set_fastchg_current(struct charger_device *chg_dev, u32 uA)
+ 	bool is_pre_chg = false;
+ 
+ 	chip->chg_current_set = uA / 1000;
+-	pr_err("fastchg current mA=%d \n", chip->chg_current_set);
++	pr_debug("fastchg current mA=%d \n", chip->chg_current_set);
+ 
+ 	if ((chip->chg_current_set < SMB1351_CHG_PRE_MIN_MA) ||
+ 		(chip->chg_current_set > SMB1351_CHG_FAST_MAX_MA)) {
+@@ -2450,7 +2450,7 @@ static int smb1351_set_hvdcp_dpdm(struct charger_device *chg_dev)
+ 	if (rc) {
+ 		pr_err("Couldn't read CHG_CURRENT_CTRL_REG rc = %d\n", rc);
+ 	}
+-	pr_err("hvdcp auto increment mode : %s.\n",
++	pr_debug("hvdcp auto increment mode : %s.\n",
+ 			(reg & QC_2P1_AUTO_INCREMENT_MODE_BIT) > 0 ? "enable" : "disable");
+ 
+ 	rc = smb1351_enable_volatile_writes(chip);
+@@ -2469,7 +2469,7 @@ static int smb1351_set_hvdcp_dpdm(struct charger_device *chg_dev)
+ 		if (rc)
+ 			pr_err("Couldn't write CMD_HVDCP_REG rc=%d\n", rc);
+ 		msleep(80);
+-		pr_err("QC3 count = %d . \n", i);
++		pr_debug("QC3 count = %d . \n", i);
+ 	}
+ 
+ 	chip->hvdcp_dpdm_status = 1;
+@@ -2579,7 +2579,7 @@ static int smb1351_set_float_voltage(struct charger_device *chg_dev, u32 uV)
+ 	int rc = 0;
+ 
+ 	uV = MAX_FLOAT_UV;
+-	pr_err("set float voltage %d", uV);
++	pr_debug("set float voltage %d", uV);
+ 
+ 	rc = smb1351_enable_volatile_writes(chip);
+ 	if (rc) {
+diff --git a/drivers/rtc/rtc-mt6358.c b/drivers/rtc/rtc-mt6358.c
+index 78edd8102..f61250b50 100644
+--- a/drivers/rtc/rtc-mt6358.c
++++ b/drivers/rtc/rtc-mt6358.c
+@@ -375,7 +375,7 @@ bool mtk_rtc_is_pwron_alarm(struct rtc_time *nowtm, struct rtc_time *tm)
+ 	ret = rtc_read(RTC_PDN1, &pdn1);
+ 	if (ret < 0)
+ 		goto exit;
+-	pr_notice("pdn1 = 0x%4x\n", pdn1);
++	pr_debug("pdn1 = 0x%4x\n", pdn1);
+ 
+ 	if (pdn1 & RTC_PDN1_PWRON_TIME) {	/* power-on time is available */
+ 
+@@ -412,7 +412,7 @@ static int mtk_rtc_set_pwron_alarm_time(struct rtc_time *tm)
+ 	u16 data[RTC_OFFSET_COUNT];
+ 	int ret, i;
+ 
+-	pr_err("%s\n", __func__);
++	pr_debug("%s\n", __func__);
+ 
+ 	data[RTC_OFFSET_SEC] =
+ 		((tm->tm_sec << RTC_PWRON_SEC_SHIFT) & RTC_PWRON_SEC_MASK);
+@@ -536,7 +536,7 @@ void rtc_read_pwron_alarm(struct rtc_wkalrm *alm)
+ static int rtc_pm_event(struct notifier_block *notifier, unsigned long pm_event,
+ 			void *unused)
+ {
+-	pr_notice("%s = %lu\n", __func__, pm_event);
++	pr_debug("%s = %lu\n", __func__, pm_event);
+ 
+ 	switch (pm_event) {
+ 	case PM_SUSPEND_PREPARE:
+@@ -716,7 +716,7 @@ static irqreturn_t mtk_rtc_irq_handler(int irq, void *data)
+ 
+ 	status = mtk_rtc_is_alarm_irq();
+ 
+-	pr_notice("%s:%d\n", __func__, status);
++	pr_debug("%s:%d\n", __func__, status);
+ 
+ 	if (status == RTC_NONE) {
+ 		spin_unlock_irqrestore(&mt_rtc->lock, flags);
+@@ -780,7 +780,7 @@ static irqreturn_t mtk_rtc_irq_handler(int irq, void *data)
+ 		rtc_update_irq(mt_rtc->rtc_dev, 1, RTC_IRQF | RTC_AF);
+ 
+ 	if (rtc_show_alarm)
+-		pr_notice("%s time is up\n", pwron_alm ? "power-on" : "alarm");
++		pr_debug("%s time is up\n", pwron_alm ? "power-on" : "alarm");
+ 
+ 	return IRQ_HANDLED;
+ }
+@@ -807,7 +807,7 @@ static int rtc_ops_read_time(struct device *dev, struct rtc_time *tm)
+ 	tm->tm_wday = do_div(time,  7);	/* 1970/01/01 is Thursday */
+ 
+ 	if (rtc_show_time) {
+-		pr_notice("read tc time = %04d/%02d/%02d (%d) %02d:%02d:%02d\n",
++		pr_debug("read tc time = %04d/%02d/%02d (%d) %02d:%02d:%02d\n",
+ 			  tm->tm_year + RTC_BASE_YEAR, tm->tm_mon + 1,
+ 			  tm->tm_mday, tm->tm_wday, tm->tm_hour,
+ 			  tm->tm_min, tm->tm_sec);
+@@ -834,7 +834,7 @@ static int rtc_ops_set_time(struct device *dev, struct rtc_time *tm)
+ 		return -EINVAL;
+ 	}
+ 
+-	pr_notice("set tc time = %04d/%02d/%02d %02d:%02d:%02d\n",
++	pr_debug("set tc time = %04d/%02d/%02d %02d:%02d:%02d\n",
+ 		  tm->tm_year + RTC_BASE_YEAR, tm->tm_mon + 1, tm->tm_mday,
+ 		  tm->tm_hour, tm->tm_min, tm->tm_sec);
+ 
+@@ -904,7 +904,7 @@ static int rtc_ops_read_alarm(struct device *dev, struct rtc_wkalrm *alm)
+ 	tm->tm_year += RTC_MIN_YEAR_OFFSET;
+ 	tm->tm_mon--;
+ 
+-	pr_notice("read al time = %04d/%02d/%02d %02d:%02d:%02d (%d)\n",
++	pr_debug("read al time = %04d/%02d/%02d %02d:%02d:%02d (%d)\n",
+ 		  tm->tm_year + RTC_BASE_YEAR, tm->tm_mon + 1, tm->tm_mday,
+ 		  tm->tm_hour, tm->tm_min, tm->tm_sec, alm->enabled);
+ 
+@@ -944,7 +944,7 @@ static int rtc_ops_set_alarm(struct device *dev, struct rtc_wkalrm *alm)
+ 	tm.tm_year -= RTC_MIN_YEAR_OFFSET;
+ 	tm.tm_mon++;
+ 
+-	pr_notice("set al time = %04d/%02d/%02d %02d:%02d:%02d (%d)\n",
++	pr_debug("set al time = %04d/%02d/%02d %02d:%02d:%02d (%d)\n",
+ 		  tm.tm_year + RTC_MIN_YEAR, tm.tm_mon, tm.tm_mday,
+ 		  tm.tm_hour, tm.tm_min, tm.tm_sec, alm->enabled);
+ 
+diff --git a/drivers/usb/mtu3/mtu3_core.c b/drivers/usb/mtu3/mtu3_core.c
+index 338b12a87..e7dbf03a4 100644
+--- a/drivers/usb/mtu3/mtu3_core.c
++++ b/drivers/usb/mtu3/mtu3_core.c
+@@ -633,7 +633,7 @@ static irqreturn_t mtu3_link_isr(struct mtu3 *mtu)
+ 	if (udev_speed == USB_SPEED_SUPER) {
+ 		mep = mtu->ep0;
+ 		if (!list_empty(&mep->req_list)) {
+-			pr_info("%s reinit EP[0] req_list\n", __func__);
++			pr_debug("%s reinit EP[0] req_list\n", __func__);
+ 			INIT_LIST_HEAD(&mep->req_list);
+ 		}
+ 	}
+@@ -789,7 +789,7 @@ static irqreturn_t mtu3_irq(int irq, void *data)
+ 	if (unlikely(!mtu->softconnect) && (level1 & MAC2_INTR)) {
+ 		u32 u2comm;
+ 
+-		pr_info("%s !softconnect MAC2_INTR\n", __func__);
++		pr_debug("%s !softconnect MAC2_INTR\n", __func__);
+ 		u2comm = mtu3_readl(mtu->mac_base, U3D_COMMON_USB_INTR);
+ 		u2comm &= mtu3_readl(mtu->mac_base, U3D_COMMON_USB_INTR_ENABLE);
+ 		mtu3_writel(mtu->mac_base, U3D_COMMON_USB_INTR, u2comm);
+@@ -800,7 +800,7 @@ static irqreturn_t mtu3_irq(int irq, void *data)
+ 	if (unlikely(!mtu->softconnect) && (level1 & BMU_INTR)) {
+ 		u32 int_status;
+ 
+-		pr_info("%s !softconnect BMU_INTR\n", __func__);
++		pr_debug("%s !softconnect BMU_INTR\n", __func__);
+ 		int_status = mtu3_readl(mtu->mac_base, U3D_EPISR);
+ 		int_status &= mtu3_readl(mtu->mac_base, U3D_EPIER);
+ 		mtu3_writel(mtu->mac_base, U3D_EPISR, int_status);
+@@ -811,7 +811,7 @@ static irqreturn_t mtu3_irq(int irq, void *data)
+ 	if (unlikely(!mtu->softconnect) && (level1 & QMU_INTR)) {
+ 		u32 qmu_done_status;
+ 
+-		pr_info("%s !softconnect QMU_INTR\n", __func__);
++		pr_debug("%s !softconnect QMU_INTR\n", __func__);
+ 		qmu_done_status = mtu3_readl(mtu->mac_base, U3D_QISAR0);
+ 		qmu_done_status &= mtu3_readl(mtu->mac_base, U3D_QIER0);
+ 		mtu3_writel(mtu->mac_base, U3D_QISAR0, qmu_done_status);
+@@ -822,7 +822,7 @@ static irqreturn_t mtu3_irq(int irq, void *data)
+ 	if (unlikely(!mtu->softconnect) && (level1 & MAC3_INTR)) {
+ 		u32 ltssm;
+ 
+-		pr_info("%s !softconnect MAC3_INTR\n", __func__);
++		pr_debug("%s !softconnect MAC3_INTR\n", __func__);
+ 		ltssm = mtu3_readl(mtu->mac_base, U3D_LTSSM_INTR);
+ 		ltssm &= mtu3_readl(mtu->mac_base, U3D_LTSSM_INTR_ENABLE);
+ 		mtu3_writel(mtu->mac_base, U3D_LTSSM_INTR, ltssm); /* W1C */
+@@ -1076,11 +1076,11 @@ void disconnect_check(struct mtu3 *mtu)
+ 
+ 	vbus_exist = mtu3_hal_is_vbus_exist();
+ 
+-	pr_info("vbus_exist:<%d>\n", vbus_exist);
++	pr_debug("vbus_exist:<%d>\n", vbus_exist);
+ 	if (vbus_exist)
+ 		return;
+ 
+-	pr_info("speed <%d>\n", mtu->g.speed);
++	pr_debug("speed <%d>\n", mtu->g.speed);
+ 	/* notify gadget driver, g.speed judge is very important */
+ 	if (!mtu->ssusb->is_host && mtu->g.speed != USB_SPEED_UNKNOWN) {
+ 		if (mtu->gadget_driver && mtu->gadget_driver->disconnect) {
+@@ -1090,6 +1090,6 @@ void disconnect_check(struct mtu3 *mtu)
+ 			mtu->g.speed = USB_SPEED_UNKNOWN;
+ 		}
+ 	}
+-	pr_info("speed <%d>\n", mtu->g.speed);
++	pr_debug("speed <%d>\n", mtu->g.speed);
+ }
+ #endif
+diff --git a/include/linux/device.h b/include/linux/device.h
+index af0e9c58e..1d1d96dfa 100644
+--- a/include/linux/device.h
++++ b/include/linux/device.h
+@@ -1475,6 +1475,40 @@ do {									\
+ })
+ #endif
+ 
++#ifdef CONFIG_SULTAN_NO_LOGS
++#undef dev_notice
++#define dev_notice(dev, fmt, arg...) \
++	do { \
++		if (0) \
++			dev_printk(KERN_NOTICE, dev, fmt, ##arg); \
++	} while (0)
++#undef dev_info
++#define dev_info(dev, fmt, arg...) \
++	do { \
++		if (0) \
++			dev_printk(KERN_INFO, dev, fmt, ##arg); \
++	} while (0)
++#undef dev_dbg
++#define dev_dbg(dev, fmt, arg...) \
++	do { \
++		if (0) \
++			dev_printk(KERN_DEBUG, dev, fmt, ##arg); \
++	} while (0)
++#undef dev_notice_once
++#define dev_notice_once(dev, fmt, arg...) dev_notice(dev, fmt, ##arg)
++#undef dev_info_once
++#define dev_info_once(dev, fmt, arg...) dev_info(dev, fmt, ##arg)
++#undef dev_dbg_once
++#define dev_dbg_once(dev, fmt, arg...) dev_dbg(dev, fmt, ##arg)
++#undef dev_notice_ratelimited
++#define dev_notice_ratelimited(dev, fmt, arg...) \
++	dev_notice(dev, fmt, ##arg)
++#undef dev_info_ratelimited
++#define dev_info_ratelimited(dev, fmt, arg...) dev_info(dev, fmt, ##arg)
++#undef dev_dbg_ratelimited
++#define dev_dbg_ratelimited(dev, fmt, arg...) dev_dbg(dev, fmt, ##arg)
++#endif
++
+ /*
+  * dev_WARN*() acts like dev_printk(), but with the key difference of
+  * using WARN/WARN_ONCE to include file/line information and a backtrace.
+diff --git a/include/linux/printk.h b/include/linux/printk.h
+index 5a90266a9..e04b36527 100644
+--- a/include/linux/printk.h
++++ b/include/linux/printk.h
+@@ -376,7 +376,7 @@ extern asmlinkage void dump_stack(void) __cold;
+ 	printk(KERN_CONT fmt, ##__VA_ARGS__)
+ 
+ /* pr_devel() should produce zero code unless DEBUG is defined */
+-#ifdef DEBUG
++#if defined(DEBUG) && !defined(CONFIG_SULTAN_NO_LOGS)
+ #define pr_devel(fmt, ...) \
+ 	printk(KERN_DEBUG KLOG_MODNAME pr_fmt(fmt), ##__VA_ARGS__)
+ #else
+@@ -390,9 +390,14 @@ extern asmlinkage void dump_stack(void) __cold;
+ #include <linux/dynamic_debug.h>
+ 
+ /* dynamic_pr_debug() uses pr_fmt() internally so we don't need it here */
++#ifdef CONFIG_SULTAN_NO_LOGS
++#define pr_debug(fmt, ...) \
++	no_printk(KERN_DEBUG KLOG_MODNAME pr_fmt(fmt), ##__VA_ARGS__)
++#else
+ #define pr_debug(fmt, ...) \
+ 	dynamic_pr_debug(KLOG_MODNAME fmt, ##__VA_ARGS__)
+-#elif defined(DEBUG)
++#endif
++#elif defined(DEBUG) && !defined(CONFIG_SULTAN_NO_LOGS)
+ #define pr_debug(fmt, ...) \
+ 	printk(KERN_DEBUG KLOG_MODNAME pr_fmt(fmt), ##__VA_ARGS__)
+ #else
+@@ -451,7 +456,7 @@ extern asmlinkage void dump_stack(void) __cold;
+ #define pr_cont_once(fmt, ...)					\
+ 	printk_once(KERN_CONT KLOG_MODNAME pr_fmt(fmt), ##__VA_ARGS__)
+ 
+-#if defined(DEBUG)
++#if defined(DEBUG) && !defined(CONFIG_SULTAN_NO_LOGS)
+ #define pr_devel_once(fmt, ...)					\
+ 	printk_once(KERN_DEBUG KLOG_MODNAME pr_fmt(fmt), ##__VA_ARGS__)
+ #else
+@@ -460,7 +465,7 @@ extern asmlinkage void dump_stack(void) __cold;
+ #endif
+ 
+ /* If you are writing a driver, please use dev_dbg instead */
+-#if defined(DEBUG)
++#if defined(DEBUG) && !defined(CONFIG_SULTAN_NO_LOGS)
+ #define pr_debug_once(fmt, ...)					\
+ 	printk_once(KERN_DEBUG KLOG_MODNAME pr_fmt(fmt), ##__VA_ARGS__)
+ #else
+@@ -503,7 +508,7 @@ extern asmlinkage void dump_stack(void) __cold;
+ 	printk_ratelimited(KERN_INFO KLOG_MODNAME pr_fmt(fmt), ##__VA_ARGS__)
+ /* no pr_cont_ratelimited, don't do that... */
+ 
+-#if defined(DEBUG)
++#if defined(DEBUG) && !defined(CONFIG_SULTAN_NO_LOGS)
+ #define pr_devel_ratelimited(fmt, ...)					\
+ 	printk_ratelimited(KERN_DEBUG KLOG_MODNAME pr_fmt(fmt), ##__VA_ARGS__)
+ #else
+@@ -512,7 +517,10 @@ extern asmlinkage void dump_stack(void) __cold;
+ #endif
+ 
+ /* If you are writing a driver, please use dev_dbg instead */
+-#if defined(CONFIG_DYNAMIC_DEBUG)
++#if defined(CONFIG_SULTAN_NO_LOGS)
++#define pr_debug_ratelimited(fmt, ...) \
++	no_printk(KERN_DEBUG KLOG_MODNAME pr_fmt(fmt), ##__VA_ARGS__)
++#elif defined(CONFIG_DYNAMIC_DEBUG)
+ /* descriptor check is first to prevent flooding with "callbacks suppressed" */
+ #define pr_debug_ratelimited(fmt, ...)					\
+ do {									\
+@@ -566,7 +574,13 @@ static inline void print_hex_dump_bytes(const char *prefix_str, int prefix_type,
+ 
+ #endif
+ 
+-#if defined(CONFIG_DYNAMIC_DEBUG)
++#if defined(CONFIG_SULTAN_NO_LOGS)
++static inline void print_hex_dump_debug(const char *prefix_str, int prefix_type,
++					int rowsize, int groupsize,
++					const void *buf, size_t len, bool ascii)
++{
++}
++#elif defined(CONFIG_DYNAMIC_DEBUG)
+ #define print_hex_dump_debug(prefix_str, prefix_type, rowsize,	\
+ 			     groupsize, buf, len, ascii)	\
+ 	dynamic_hex_dump(prefix_str, prefix_type, rowsize,	\
+diff --git a/init/Kconfig b/init/Kconfig
+index a10bfcd4a..c4cd41f38 100644
+--- a/init/Kconfig
++++ b/init/Kconfig
+@@ -1404,6 +1404,24 @@ config PRINTK_NMI
+ 	depends on PRINTK
+ 	depends on HAVE_NMI
+ 
++config SULTAN_DEBLOAT
++	bool "Sultan debloat architecture"
++	default y
++	help
++	  Drop standard kernel debugging, tracking, and diagnostic overhead
++	  to trim kernel bloat, reduce cache/lock contention, and improve
++	  latency consistency.
++
++config SULTAN_NO_LOGS
++	bool "Sultan log stripping: silence non-critical kernel logging"
++	depends on SULTAN_DEBLOAT
++	default y
++	help
++	  Silence non-critical kernel and driver log spam (such as verbose
++	  informational/debug printk paths) while retaining CONFIG_PRINTK
++	  and critical/error messages, eliminating console lock contention
++	  and string formatting jitter.
++
+ config BUG
+ 	bool "BUG() support" if EXPERT
+ 	default y
+diff --git a/kernel/printk/printk.c b/kernel/printk/printk.c
+index 772e64c0e..6f633139b 100644
+--- a/kernel/printk/printk.c
++++ b/kernel/printk/printk.c
+@@ -51,6 +51,7 @@
+ #include <mt-plat/aee.h>
+ #include <mt-plat/mtk_printk_ctrl.h>
+ #include <linux/proc_fs.h>
++#include <linux/sysctl.h>
+ 
+ #include <linux/uaccess.h>
+ #include <asm/sections.h>
+@@ -1353,6 +1354,82 @@ static bool suppress_message_printing(int level)
+ 	return (level >= console_loglevel && !ignore_loglevel);
+ }
+ 
++#ifdef CONFIG_SULTAN_DEBLOAT
++/*
++ * Sultan non-critical log filter: suppresses NOTICE/INFO/DEBUG (5..7)
++ * while preserving EMERG..WARNING (0..4), oops/panic output, and
++ * ignore_loglevel debugging.
++ */
++static int sultan_max_loglevel __read_mostly =
++	IS_ENABLED(CONFIG_SULTAN_NO_LOGS) ? LOGLEVEL_WARNING : LOGLEVEL_DEBUG;
++static struct task_struct *cont_kept_owner;
++
++module_param_named(max_loglevel, sultan_max_loglevel, int, 0644);
++MODULE_PARM_DESC(max_loglevel,
++		 "Maximum printk loglevel allowed by Sultan log filter (4-7)");
++
++static inline bool sultan_should_suppress_level(int level)
++{
++	int max_lvl = READ_ONCE(sultan_max_loglevel);
++
++	if (max_lvl < LOGLEVEL_WARNING)
++		max_lvl = LOGLEVEL_WARNING;
++	else if (max_lvl > LOGLEVEL_DEBUG)
++		max_lvl = LOGLEVEL_DEBUG;
++
++	if (level <= LOGLEVEL_WARNING || level <= max_lvl)
++		return false;
++
++	return !(ignore_loglevel || oops_in_progress ||
++		 atomic_read(&panic_cpu) != PANIC_CPU_INVALID);
++}
++
++static inline int sultan_extract_fmt_level(int facility, int level,
++					   const char *fmt)
++{
++	int kern_level;
++
++	if (level != LOGLEVEL_DEFAULT)
++		return level;
++
++	if (facility != 0 || !fmt)
++		return LOGLEVEL_DEFAULT;
++
++	while ((kern_level = printk_get_level(fmt)) != 0) {
++		if (kern_level >= '0' && kern_level <= '7')
++			return kern_level - '0';
++		fmt += 2;
++	}
++
++	return LOGLEVEL_DEFAULT;
++}
++
++#ifdef CONFIG_SYSCTL
++static int sultan_loglevel_min = LOGLEVEL_WARNING;
++static int sultan_loglevel_max = LOGLEVEL_DEBUG;
++
++static struct ctl_table sultan_printk_sysctl_table[] = {
++	{
++		.procname	= "printk_max_loglevel",
++		.data		= &sultan_max_loglevel,
++		.maxlen		= sizeof(sultan_max_loglevel),
++		.mode		= 0644,
++		.proc_handler	= proc_dointvec_minmax,
++		.extra1		= &sultan_loglevel_min,
++		.extra2		= &sultan_loglevel_max,
++	},
++	{ }
++};
++
++static int __init sultan_printk_sysctl_init(void)
++{
++	register_sysctl_init("kernel", sultan_printk_sysctl_table);
++	return 0;
++}
++late_initcall(sultan_printk_sysctl_init);
++#endif
++#endif
++
+ #ifdef CONFIG_BOOT_PRINTK_DELAY
+ 
+ static int boot_delay; /* msecs delay after each printk during bootup */
+@@ -2091,15 +2168,19 @@ static size_t log_output(int facility, int level, enum log_flags lflags, const c
+ }
+ 
+ /* Must be called under logbuf_lock. */
+-int vprintk_store(int facility, int level,
+-		  const char *dict, size_t dictlen,
+-		  const char *fmt, va_list args)
++static int __vprintk_store(int facility, int level,
++			   const char *dict, size_t dictlen,
++			   const char *fmt, va_list args,
++			   bool *suppressed)
+ {
+ 	static char textbuf[LOG_LINE_MAX];
+ 	char *text = textbuf;
+ 	size_t text_len;
+ 	enum log_flags lflags = 0;
+ 
++	if (suppressed)
++		*suppressed = false;
++
+ 	/*
+ 	 * The printf needs to come first; we need the syslog
+ 	 * prefix which might be passed-in as a parameter.
+@@ -2134,6 +2215,43 @@ int vprintk_store(int facility, int level,
+ 		}
+ 	}
+ 
++#ifdef CONFIG_SULTAN_DEBLOAT
++	if ((lflags & LOG_CONT) && level == LOGLEVEL_DEFAULT) {
++		bool continuing_kept = (cont.len && cont.owner == current) ||
++				       (current && cont_kept_owner == current);
++
++		if (!continuing_kept &&
++		    sultan_should_suppress_level(LOGLEVEL_INFO)) {
++			if (suppressed)
++				*suppressed = true;
++			return 0;
++		}
++		if (!in_nmi() && (lflags & LOG_NEWLINE) &&
++		    cont_kept_owner == current)
++			cont_kept_owner = NULL;
++	} else {
++		int check_level = (level == LOGLEVEL_DEFAULT) ?
++				  default_message_loglevel : level;
++
++		if (sultan_should_suppress_level(check_level)) {
++			if (in_task() && cont_kept_owner == current)
++				cont_kept_owner = NULL;
++			if (suppressed)
++				*suppressed = true;
++			return 0;
++		}
++
++		if (!in_nmi()) {
++			if (lflags & LOG_NEWLINE) {
++				if (cont_kept_owner == current)
++					cont_kept_owner = NULL;
++			} else {
++				cont_kept_owner = current;
++			}
++		}
++	}
++#endif
++
+ 	if (level == LOGLEVEL_DEFAULT)
+ 		level = default_message_loglevel;
+ 
+@@ -2158,30 +2276,66 @@ int vprintk_store(int facility, int level,
+ 			  dict, dictlen, text, text_len);
+ }
+ 
+-asmlinkage int vprintk_emit(int facility, int level,
+-			    const char *dict, size_t dictlen,
+-			    const char *fmt, va_list args)
++/* Must be called under logbuf_lock. */
++int vprintk_store(int facility, int level,
++		  const char *dict, size_t dictlen,
++		  const char *fmt, va_list args)
++{
++	return __vprintk_store(facility, level, dict, dictlen,
++			       fmt, args, NULL);
++}
++
++static int __vprintk_emit(int facility, int level,
++			  const char *dict, size_t dictlen,
++			  const char *fmt, va_list args,
++			  bool *suppressed)
+ {
+ 	int printed_len;
+ 	bool in_sched = false;
++	bool local_suppressed = false;
+ 	unsigned long flags;
+-#ifdef CONFIG_PRINTK_MT_PREFIX
+-	/* save the status of irqs_disabled() */
+-	isIrqsDisabled = irqs_disabled();
+-#endif
++
++	if (suppressed)
++		*suppressed = false;
++
+ 	if (level == LOGLEVEL_SCHED) {
+ 		level = LOGLEVEL_DEFAULT;
+ 		in_sched = true;
+ 	}
+ 
++#ifdef CONFIG_SULTAN_DEBLOAT
++	{
++		int fast_level = sultan_extract_fmt_level(facility, level, fmt);
++
++		if (fast_level != LOGLEVEL_DEFAULT &&
++		    sultan_should_suppress_level(fast_level)) {
++			if (suppressed)
++				*suppressed = true;
++			return 0;
++		}
++	}
++#endif
++
++#ifdef CONFIG_PRINTK_MT_PREFIX
++	/* save the status of irqs_disabled() */
++	isIrqsDisabled = irqs_disabled();
++#endif
++
+ 	boot_delay_msec(level);
+ 	printk_delay();
+ 
+ 	/* This stops the holder of console_sem just where we want him */
+ 	logbuf_lock_irqsave(flags);
+-	printed_len = vprintk_store(facility, level, dict, dictlen, fmt, args);
++	printed_len = __vprintk_store(facility, level, dict, dictlen,
++				      fmt, args, &local_suppressed);
+ 	logbuf_unlock_irqrestore(flags);
+ 
++	if (local_suppressed) {
++		if (suppressed)
++			*suppressed = true;
++		return 0;
++	}
++
+ 	/* If called from the scheduler, we can not call up(). */
+ 	if (!in_sched && cpu_online(raw_smp_processor_id())) {
+ 		/*
+@@ -2195,6 +2349,13 @@ asmlinkage int vprintk_emit(int facility, int level,
+ 
+ 	return printed_len;
+ }
++
++asmlinkage int vprintk_emit(int facility, int level,
++			    const char *dict, size_t dictlen,
++			    const char *fmt, va_list args)
++{
++	return __vprintk_emit(facility, level, dict, dictlen, fmt, args, NULL);
++}
+ EXPORT_SYMBOL(vprintk_emit);
+ 
+ asmlinkage int vprintk(const char *fmt, va_list args)
+@@ -3358,10 +3519,12 @@ void defer_console_output(void)
+ 
+ int vprintk_deferred(const char *fmt, va_list args)
+ {
++	bool suppressed = false;
+ 	int r;
+ 
+-	r = vprintk_emit(0, LOGLEVEL_SCHED, NULL, 0, fmt, args);
+-	defer_console_output();
++	r = __vprintk_emit(0, LOGLEVEL_SCHED, NULL, 0, fmt, args, &suppressed);
++	if (!suppressed)
++		defer_console_output();
+ 
+ 	return r;
+ }
+diff --git a/kernel/printk/printk_safe.c b/kernel/printk/printk_safe.c
+index 477f19e64..e0e255d41 100644
+--- a/kernel/printk/printk_safe.c
++++ b/kernel/printk/printk_safe.c
+@@ -393,7 +393,8 @@ __printf(1, 0) int vprintk_func(const char *fmt, va_list args)
+ 
+ 		len = vprintk_store(0, LOGLEVEL_DEFAULT, NULL, 0, fmt, args);
+ 		raw_spin_unlock(&logbuf_lock);
+-		defer_console_output();
++		if (len > 0)
++			defer_console_output();
+ 		return len;
+ 	}
+ 
+diff --git a/kernel/sched/core.c b/kernel/sched/core.c
+index 7cce4e00d..359fef572 100644
+--- a/kernel/sched/core.c
++++ b/kernel/sched/core.c
+@@ -1934,7 +1934,12 @@ static inline void enqueue_task(struct rq *rq, struct task_struct *p, int flags)
+ 	p->sched_class->enqueue_task(rq, p, flags);
+ 
+ 	/* update last_enqueued_ts for big task rotation */
++#ifdef CONFIG_SULTAN_DEBLOAT
++	if (unlikely(READ_ONCE(sysctl_sched_rotation_enable)))
++		p->last_enqueued_ts = ktime_get_ns();
++#else
+ 	p->last_enqueued_ts = ktime_get_ns();
++#endif
+ }
+ 
+ static inline void dequeue_task(struct rq *rq, struct task_struct *p, int flags)
+@@ -3887,7 +3892,12 @@ void wake_up_new_task(struct task_struct *p)
+ 	update_rq_clock(rq);
+ 	post_init_entity_util_avg(&p->se);
+ 
++#ifdef CONFIG_SULTAN_DEBLOAT
++	p->last_enqueued_ts = unlikely(READ_ONCE(sysctl_sched_rotation_enable)) ?
++		ktime_get_ns() : 0;
++#else
+ 	p->last_enqueued_ts = ktime_get_ns();
++#endif
+ 	activate_task(rq, p, ENQUEUE_NOCLOCK);
+ 	walt_mark_task_starting(p);
+ 
+diff --git a/kernel/sched/fair.c b/kernel/sched/fair.c
+index b7e4daae0..e9a11142d 100644
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -12246,6 +12246,23 @@ void check_for_migration(struct rq *rq, struct task_struct *p)
+ 	int i, heavy_task = 0;
+ 	struct task_rotate_reset_uclamp_work *wr = NULL;
+ 
++#ifdef CONFIG_SULTAN_DEBLOAT
++	if (unlikely(READ_ONCE(set_uclamp))) {
++		for_each_possible_cpu(i) {
++			struct rq *cpu_rq_i = cpu_rq(i);
++			struct task_struct *curr_task = cpu_rq_i->curr;
++
++			if (curr_task &&
++			    !task_fits_capacity(curr_task, capacity_of(i)))
++				heavy_task += 1;
++		}
++
++		if (heavy_task < HEAVY_TASK_NUM) {
++			wr = &task_rotate_reset_uclamp_works;
++			queue_work_on(cpu, system_highpri_wq, &wr->w);
++		}
++	}
++#else
+ 	for_each_possible_cpu(i) {
+ 		struct rq *rq = cpu_rq(i);
+ 		struct task_struct *curr_task = rq->curr;
+@@ -12261,11 +12278,17 @@ void check_for_migration(struct rq *rq, struct task_struct *p)
+ 			queue_work_on(cpu, system_highpri_wq, &wr->w);
+ 		}
+ 	}
++#endif
+ 
+ 	if (rq->misfit_task_load) {
+ 		if (rq->curr->state != TASK_RUNNING ||
+ 			rq->curr->nr_cpus_allowed == 1)
+ 			return;
++#ifdef CONFIG_SULTAN_DEBLOAT
++		/* Max-capacity CPUs cannot up-migrate or initiate rotation. */
++		if (is_max_capacity_cpu(cpu))
++			return;
++#endif
+ 
+ 		raw_spin_lock(&migration_lock);
+ 		rcu_read_lock();
