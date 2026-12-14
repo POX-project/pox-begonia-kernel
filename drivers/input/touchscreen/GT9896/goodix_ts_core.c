@@ -38,6 +38,7 @@
 #include <linux/input/mt.h>
 #define INPUT_TYPE_B_PROTOCOL
 #endif
+#include <linux/double_click.h>
 #include "../xiaomi/xiaomi_touch.h"
 
 #define GOOIDX_INPUT_PHYS			"goodix_ts/input0"
@@ -2773,6 +2774,9 @@ static int gtp_set_cur_value(int gtp_mode, int gtp_value)
 
 	if (gtp_mode == Touch_Doubletap_Mode && goodix_core_data && gtp_value >= 0) {
 		goodix_core_data->double_wakeup = gtp_value;
+		xiaomi_touch_interfaces.touch_mode[Touch_Doubletap_Mode][SET_CUR_VALUE] = !!gtp_value;
+		xiaomi_touch_interfaces.touch_mode[Touch_Doubletap_Mode][GET_CUR_VALUE] = !!gtp_value;
+		tp_enable_doubleclick(!!gtp_value);
 		queue_work(goodix_core_data->touch_gesture_wq, &goodix_core_data->gesture_work);
 		return 0;
 	}

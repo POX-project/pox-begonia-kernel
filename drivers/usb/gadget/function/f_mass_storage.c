@@ -2221,6 +2221,18 @@ static int alloc_request(struct fsg_common *common, struct usb_ep *ep,
 	return -ENOMEM;
 }
 
+static void fsg_common_sync_pox_cdrom(struct fsg_common *common)
+{
+	int i;
+
+	down_write(&common->filesem);
+	for (i = 0; i < ARRAY_SIZE(common->luns); ++i) {
+		if (common->luns[i] && !fsg_lun_is_open(common->luns[i]))
+			fsg_lun_sync_pox_cdrom(common->luns[i]);
+	}
+	up_write(&common->filesem);
+}
+
 /* Reset interface setting and re-init endpoint state (toggle etc). */
 static int do_set_interface(struct fsg_common *common, struct fsg_dev *new_fsg)
 {
@@ -2308,6 +2320,7 @@ reset:
 	}
 
 	common->running = 1;
+	fsg_common_sync_pox_cdrom(common);
 	for (i = 0; i < ARRAY_SIZE(common->luns); ++i)
 		if (common->luns[i])
 			common->luns[i]->unit_attention_data =
@@ -2831,9 +2844,9 @@ int fsg_common_create_lun(struct fsg_common *common, struct fsg_lun_config *cfg,
 
 	lun->name_pfx = name_pfx;
 
-	lun->cdrom = !!cfg->cdrom;
-	lun->ro = cfg->cdrom || cfg->ro;
-	lun->initially_ro = lun->ro;
+	lun->configured_cdrom = cfg->cdrom;
+	lun->initially_ro = cfg->ro;
+	fsg_lun_sync_pox_cdrom(lun);
 	lun->removable = !!cfg->removable;
 
 	if (!common->sysfs) {
@@ -3057,6 +3070,8 @@ static int fsg_bind(struct usb_configuration *c, struct usb_function *f)
 		pr_err("There should be at least one LUN.\n");
 		return -EINVAL;
 	}
+
+	fsg_common_sync_pox_cdrom(common);
 
 	opts = fsg_opts_from_func_inst(f->fi);
 	if (!opts->no_configfs) {

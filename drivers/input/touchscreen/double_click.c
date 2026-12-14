@@ -1,4 +1,7 @@
 #include <linux/double_click.h>
+#ifdef CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE
+#include "xiaomi/xiaomi_touch.h"
+#endif
 #include <linux/kobject.h>
 #include <linux/sysfs.h>
 #include <linux/init.h>
@@ -20,14 +23,22 @@ EXPORT_SYMBOL_GPL(is_tp_doubleclick_enable);
 
 int pox_dt2w_get(void)
 {
+#ifdef CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE
+	if (pox_touch_doubletap_get())
+		return 1;
+#endif
 	return doubleclick ? 1 : 0;
 }
 EXPORT_SYMBOL(pox_dt2w_get);
 
 int pox_dt2w_set(int enable)
 {
-	tp_enable_doubleclick(!!enable);
-	pr_info("Double-Tap to Wake set to %d\n", !!enable);
+	int state = !!enable;
+	tp_enable_doubleclick(state);
+#ifdef CONFIG_TOUCHSCREEN_XIAOMI_TOUCHFEATURE
+	pox_touch_doubletap_set(state);
+#endif
+	pr_info("Double-Tap to Wake set to %d\n", state);
 	return 0;
 }
 EXPORT_SYMBOL(pox_dt2w_set);
@@ -46,8 +57,10 @@ static ssize_t dt2w_store(struct kobject *kobj, struct kobj_attribute *attr, con
 	if (!capable(CAP_SYS_ADMIN))
 		return -EPERM;
 
-	if (kstrtoint(buf, 10, &val) == 0)
-		pox_dt2w_set(val);
+	if (kstrtoint(buf, 10, &val) < 0 || val < 0 || val > 1)
+		return -EINVAL;
+
+	pox_dt2w_set(val);
 	return count;
 }
 

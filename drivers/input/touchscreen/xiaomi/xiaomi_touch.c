@@ -7,6 +7,7 @@ static struct xiaomi_touch_pdata *touch_pdata;
 int mi_log_level;
 static int s_touch_game_mode = 0;
 static int s_touch_sensitivity = 0;
+static int s_touch_doubletap = 0;
 
 static int xiaomi_touch_dev_open(struct inode *inode, struct file *file)
 {
@@ -185,6 +186,8 @@ int xiaomitouch_register_modedata(struct xiaomi_touch_interface *data)
 		touch_data->setModeValue(Touch_Game_Mode, s_touch_game_mode);
 	if (s_touch_sensitivity && touch_data->setModeValue)
 		touch_data->setModeValue(Touch_UP_THRESHOLD, s_touch_sensitivity);
+	if (s_touch_doubletap && touch_data->setModeValue)
+		touch_data->setModeValue(Touch_Doubletap_Mode, s_touch_doubletap);
 
 	return ret;
 }
@@ -437,6 +440,33 @@ int pox_touch_sensitivity_get(void)
 	return s_touch_sensitivity;
 }
 EXPORT_SYMBOL(pox_touch_sensitivity_get);
+
+int pox_touch_doubletap_set(int enable)
+{
+	int ret = 0;
+	s_touch_doubletap = enable ? 1 : 0;
+	if (touch_pdata && touch_pdata->touch_data) {
+		touch_pdata->touch_data->touch_mode[Touch_Doubletap_Mode][SET_CUR_VALUE] = s_touch_doubletap;
+		touch_pdata->touch_data->touch_mode[Touch_Doubletap_Mode][GET_CUR_VALUE] = s_touch_doubletap;
+		if (touch_pdata->touch_data->setModeValue) {
+			ret = touch_pdata->touch_data->setModeValue(Touch_Doubletap_Mode, s_touch_doubletap);
+			pr_info("Touch Doubletap Mode set to %d (ret=%d)\n", s_touch_doubletap, ret);
+		}
+	}
+	return ret;
+}
+EXPORT_SYMBOL(pox_touch_doubletap_set);
+
+int pox_touch_doubletap_get(void)
+{
+	if (touch_pdata && touch_pdata->touch_data && touch_pdata->touch_data->getModeValue) {
+		int val = touch_pdata->touch_data->getModeValue(Touch_Doubletap_Mode, GET_CUR_VALUE);
+		if (val >= 0)
+			return val;
+	}
+	return s_touch_doubletap;
+}
+EXPORT_SYMBOL(pox_touch_doubletap_get);
 
 static ssize_t touch_game_mode_show(struct device *dev, struct device_attribute *attr, char *buf)
 {

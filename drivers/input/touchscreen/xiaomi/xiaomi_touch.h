@@ -151,5 +151,7 @@ int pox_touch_game_mode_set(int enable);
 int pox_touch_game_mode_get(void);
 int pox_touch_sensitivity_set(int val);
 int pox_touch_sensitivity_get(void);
+int pox_touch_doubletap_set(int enable);
+int pox_touch_doubletap_get(void);
 
 #endif

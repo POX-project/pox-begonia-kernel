@@ -83,6 +83,21 @@ config COMPILE_TEST
 	  here. If you are a user/distributor, say N here to exclude useless
 	  drivers to be distributed.
 
+config POX_VERSION
+	string "Pox Kernel version"
+	default ""
+
+config POX_CHANNEL
+	string "Pox Kernel build channel"
+	default "custom"
+	help
+	  release, beta, alpha or custom. Pox Manager puts a badge on every
+	  channel but release. A build that does not say is a custom one.
+
+config POX_VARIANT
+	string "Pox root variant shown in the Linux version banner (not uname)"
+	default "vanilla"
+
 config LOCALVERSION
 	string "Local version - append to kernel release"
 	help
@@ -1400,21 +1415,6 @@ config PRINTK_NMI
 	depends on PRINTK
 	depends on HAVE_NMI
 
-config SULTAN_DEBLOAT
-	bool "Apply Sultan's patches to drop kernel debugging and tracking"
-	default y
-	help
-	  Apply Sultan's patches to drop standard kernel debugging and tracking
-	  features, which trims the fat off the kernel and speeds up execution.
-
-config SULTAN_NO_LOGS
-	bool "Sultan's log stripping: silence non-critical kernel logging"
-	depends on SULTAN_DEBLOAT
-	default y
-	help
-	  Silence all non-critical printk logs to eliminate console locks,
-	  string formatting jitter, and driver log spam.
-
 config BUG
 	bool "BUG() support" if EXPERT
 	default y
@@ -1524,14 +1524,6 @@ config AIO
 	  This option enables POSIX asynchronous I/O which may by used
 	  by some high performance threaded applications. Disabling
 	  this option saves about 7k.
-
-config SULTAN_DEBLOAT
-	bool "Sultan Debloat Architecture"
-	default n
-	help
-	  Enable Sultan-style performance debloat, reducing non-critical
-	  diagnostic log contention and console lock jitter to improve
-	  system responsiveness and framerate consistency.
 
 config ADVISE_SYSCALLS
 	bool "Enable madvise/fadvise syscalls" if EXPERT

@@ -381,25 +381,6 @@ static int fpc1022_platform_probe(struct platform_device *pldev)
 		goto err_fpc1022_malloc;
 	}
 
-	//workaround to solve two spi device
-	if (spi_fingerprint == NULL) {
-		pr_err("%s Line:%d spi device is NULL,cannot spi transfer\n",
-			  __func__, __LINE__);
-	} else {
-		ret = check_hwid(spi_fingerprint);
-		if (ret < 0) {
-			pr_err("%s: %d get chipid fail. now exit\n",
-				  __func__, __LINE__);
-			return -EINVAL;
-		}
-		fpc1022_fp_exist = true;
-
-		fpc1022->spi = spi_fingerprint;
-		/********xinan_bp for dual_TA begain *********/
-		memcpy(&uuid_fp, &uuid_ta_fpc, sizeof(struct TEEC_UUID));
-		/********xinan_bp for dual_TA end *********/
-	}
-
 	fpc1022->dev = dev;
 	dev_set_drvdata(dev, fpc1022);
 	fpc1022->pldev = pldev;
@@ -428,6 +409,43 @@ static int fpc1022_platform_probe(struct platform_device *pldev)
 		ret = PTR_ERR(fpc1022->st_rst_l);
 		dev_err(dev, "pinctrl err, rst_low\n");
 		goto err_lookup_state;
+	}
+
+	/* workaround to solve two spi device: power, reset, and clock SPI before HWID read */
+	if (spi_fingerprint == NULL) {
+		pr_err("%s Line:%d spi device is NULL,cannot spi transfer\n",
+			  __func__, __LINE__);
+	} else {
+		regu_buck = regulator_get_optional(&spi_fingerprint->dev, "vfp");
+		if (!IS_ERR(regu_buck)) {
+			if (regulator_enable(regu_buck) < 0)
+				dev_warn(dev, "fpc1022 vfp regulator_enable failed\n");
+		}
+		hw_reset(fpc1022);
+#ifdef CONFIG_SPI_MT65XX
+		mt_spi_enable_master_clk(spi_fingerprint);
+#endif
+		ret = check_hwid(spi_fingerprint);
+		if (ret < 0) {
+			pr_err("%s: %d get chipid fail. now exit\n",
+				  __func__, __LINE__);
+#ifdef CONFIG_SPI_MT65XX
+			mt_spi_disable_master_clk(spi_fingerprint);
+#endif
+			if (!IS_ERR_OR_NULL(regu_buck)) {
+				regulator_disable(regu_buck);
+				regulator_put(regu_buck);
+				regu_buck = NULL;
+			}
+			ret = -EINVAL;
+			goto err_lookup_state;
+		}
+		fpc1022_fp_exist = true;
+
+		fpc1022->spi = spi_fingerprint;
+		/********xinan_bp for dual_TA begain *********/
+		memcpy(&uuid_fp, &uuid_ta_fpc, sizeof(struct TEEC_UUID));
+		/********xinan_bp for dual_TA end *********/
 	}
 	fpc1022_get_irqNum(fpc1022);
 

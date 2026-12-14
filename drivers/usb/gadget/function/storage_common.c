@@ -31,6 +31,7 @@
 #include <uapi/linux/usb/ch9.h>
 
 #include "storage_common.h"
+#include "pox_control.h"
 
 #ifdef CONFIG_USBIF_COMPLIANCE
 static struct usb_otg20_descriptor
@@ -199,6 +200,15 @@ void fsg_lun_close(struct fsg_lun *curlun)
 }
 EXPORT_SYMBOL_GPL(fsg_lun_close);
 
+void fsg_lun_sync_pox_cdrom(struct fsg_lun *curlun)
+{
+	bool forced = pox_usb_cdrom_get();
+
+	curlun->cdrom = forced || curlun->configured_cdrom;
+	curlun->ro = curlun->cdrom || curlun->initially_ro;
+}
+EXPORT_SYMBOL_GPL(fsg_lun_sync_pox_cdrom);
+
 int fsg_lun_open(struct fsg_lun *curlun, const char *filename)
 {
 	int				ro;
@@ -210,9 +220,10 @@ int fsg_lun_open(struct fsg_lun *curlun, const char *filename)
 	loff_t				min_sectors;
 	unsigned int			blkbits;
 	unsigned int			blksize;
+	bool cdrom = pox_usb_cdrom_get() || curlun->configured_cdrom;
 
 	/* R/W if we can, R/O if we must */
-	ro = curlun->initially_ro;
+	ro = curlun->initially_ro || cdrom;
 	if (!ro) {
 		filp = filp_open(filename, O_RDWR | O_LARGEFILE, 0);
 		if (PTR_ERR(filp) == -EROFS || PTR_ERR(filp) == -EACCES)
@@ -252,7 +263,7 @@ int fsg_lun_open(struct fsg_lun *curlun, const char *filename)
 		goto out;
 	}
 
-	if (curlun->cdrom) {
+	if (cdrom) {
 		blksize = 2048;
 		blkbits = 11;
 	} else if (inode->i_bdev) {
@@ -265,7 +276,7 @@ int fsg_lun_open(struct fsg_lun *curlun, const char *filename)
 
 	num_sectors = size >> blkbits; /* File size in logic-block-size blocks */
 	min_sectors = 1;
-	if (curlun->cdrom) {
+	if (cdrom) {
 		min_sectors = 300;	/* Smallest track is 300 frames */
 		if (num_sectors >= 256*60*75) {
 			num_sectors = 256*60*75 - 1;
@@ -285,6 +296,7 @@ int fsg_lun_open(struct fsg_lun *curlun, const char *filename)
 
 	curlun->blksize = blksize;
 	curlun->blkbits = blkbits;
+	curlun->cdrom = cdrom;
 	curlun->ro = ro;
 	curlun->filp = filp;
 	curlun->file_length = size;
@@ -343,7 +355,8 @@ ssize_t fsg_show_ro(struct fsg_lun *curlun, char *buf)
 {
 	return sprintf(buf, "%d\n", fsg_lun_is_open(curlun)
 				  ? curlun->ro
-				  : curlun->initially_ro);
+				  : curlun->configured_cdrom ||
+				    pox_usb_cdrom_get() || curlun->initially_ro);
 }
 EXPORT_SYMBOL_GPL(fsg_show_ro);
 
@@ -381,7 +394,9 @@ EXPORT_SYMBOL_GPL(fsg_show_file);
 
 ssize_t fsg_show_cdrom(struct fsg_lun *curlun, char *buf)
 {
-	return sprintf(buf, "%u\n", curlun->cdrom);
+	return sprintf(buf, "%u\n", fsg_lun_is_open(curlun)
+					? curlun->cdrom
+					: curlun->configured_cdrom || pox_usb_cdrom_get());
 }
 EXPORT_SYMBOL_GPL(fsg_show_cdrom);
 
@@ -470,14 +485,6 @@ ssize_t fsg_store_file(struct fsg_lun *curlun, struct rw_semaphore *filesem,
 			__func__, buf, (int)count, curlun->cdrom);
 
 	/*
-	 * WORKAROUND:VOLD would clean the file path after switching to bicr.
-	 * So when the lun is being a CD-ROM a.k.a. BICR.
-	 * Dont clean the file path to empty.
-	 */
-	if (curlun->cdrom == 1 && count == 1)
-		return count;
-
-	/*
 	 * WORKAROUND:Should be closed the fsg lun for virtual cd-rom,
 	 * when switch to other usb functions.
 	 * Use the special keyword "off", because the init can
@@ -505,6 +512,8 @@ ssize_t fsg_store_file(struct fsg_lun *curlun, struct rw_semaphore *filesem,
 		fsg_lun_close(curlun);
 		curlun->unit_attention_data = SS_MEDIUM_NOT_PRESENT;
 	}
+	if (!fsg_lun_is_open(curlun))
+		fsg_lun_sync_pox_cdrom(curlun);
 	up_write(filesem);
 	return (rc < 0 ? rc : count);
 }
@@ -520,14 +529,15 @@ ssize_t fsg_store_cdrom(struct fsg_lun *curlun, struct rw_semaphore *filesem,
 	if (ret)
 		return ret;
 
-	down_read(filesem);
-	ret = cdrom ? _fsg_store_ro(curlun, true) : 0;
-
-	if (!ret) {
-		curlun->cdrom = cdrom;
+	down_write(filesem);
+	if (fsg_lun_is_open(curlun)) {
+		ret = -EBUSY;
+	} else {
+		curlun->configured_cdrom = cdrom;
+		fsg_lun_sync_pox_cdrom(curlun);
 		ret = count;
 	}
-	up_read(filesem);
+	up_write(filesem);
 
 	return ret;
 }

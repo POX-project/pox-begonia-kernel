@@ -89,3 +89,33 @@ config MTK_GBE
 	  boost Game Engine while gaming for better gaming experience
 	  This function depends on MTK_FPSGO_V3.
 	  If you are not sure about this, please set n.
+
+config POX_BOOT_EXTREME
+	bool "Start in the Pox Extreme profile"
+	default n
+	help
+	  Apply the Extreme profile 30 seconds after boot and leave automatic
+	  profile switching off. Uses more power. Thermal, power and low
+	  battery limits still apply. Userspace can select another profile.
+
+config POX_MANAGER_ACCESS
+	bool "Let Pox Manager tune and monitor without root"
+	default n
+	help
+	  For unrooted builds. The installed Pox Manager app may change a
+	  short list of performance, charging, display and touch settings
+	  through /proc/perfmgr/pox_config, the settings listed in
+	  pox_tune_table.h through /proc/perfmgr/pox_tune, and read
+	  /proc/perfmgr/pox_monitor. No other app gets access.
+
+config POX_MANAGER_CERT_SHA256
+	string "Trusted Pox Manager signing certificates"
+	depends on POX_MANAGER_ACCESS
+	default ""
+	select CRYPTO
+	select CRYPTO_SHA256
+	select CRYPTO_RSA
+	help
+	  SHA-256 digests (64 lowercase hex characters each, comma separated)
+	  of the certificates Pox Manager is signed with. An app is trusted
+	  by these, never by its package name. Empty trusts no app.

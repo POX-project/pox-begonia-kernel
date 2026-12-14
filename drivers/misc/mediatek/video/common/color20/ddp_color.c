@@ -199,7 +199,7 @@ struct pox_pq_profile {
 static struct pox_pq_profile pox_pq_profiles[] = {
 	/*
 	 * 0 - STANDARD: panel-native reference, zero digital processing.
-	 * 1 - REFERENCE (True Tone id / default): identical by design - an
+	 * 1 - REFERENCE (calibrated D65 / default): identical by design - an
 	 *     accuracy profile *must not* add processing, and a real adaptive
 	 *     white point would need the ambient light sensor + CCORR, which is
 	 *     ROM scope.  Keeping both neutral also means the boot state is
@@ -213,7 +213,7 @@ static struct pox_pq_profile pox_pq_profiles[] = {
 	 */
 	{ .sat = 7, .contrast = 6, .brightness = 4, .sat_adj = 0 },
 	/*
-	 * 3 - S-LOG3 / flat cinema preview: -19% saturation, -12.5% contrast
+	 * 3 - CINEMA_LOG / flat cinema preview: -19% saturation, -12.5% contrast
 	 *     and a small shadow lift (+3.1%) to emulate a log view transform,
 	 *     still bounded so that the UI does not become unusable.
 	 */
@@ -230,7 +230,7 @@ static struct pox_pq_profile pox_pq_profiles[] = {
 #define POX_PQ_HUE_ADJ_CNT 4
 #define POX_PQ_HUE_NEUTRAL 9
 
-static int current_ios_color_mode = POX_PQ_MODE_DEFAULT;
+static int current_color_mode = POX_PQ_MODE_DEFAULT;
 static DEFINE_MUTEX(g_pox_color_mode_lock);
 
 /* Defined below, after the COLOR_TOTAL_MODULE_NUM / clock-state definitions. */
@@ -254,7 +254,7 @@ static void pox_pq_apply_profile(struct DISP_PQ_PARAM *p,
 #endif
 }
 
-int set_ios_color_mode(int mode)
+int set_color_mode(int mode)
 {
 	const struct pox_pq_profile *prof;
 
@@ -276,7 +276,7 @@ int set_ios_color_mode(int mode)
 	pox_pq_apply_profile(&g_Color_Gal_Param, prof);
 	g_Color_Gal_Param.u4Ccorr = 3;
 
-	current_ios_color_mode = mode;
+	current_color_mode = mode;
 
 	mutex_unlock(&g_pox_color_mode_lock);
 
@@ -293,15 +293,15 @@ int set_ios_color_mode(int mode)
 
 	return 0;
 }
-EXPORT_SYMBOL(set_ios_color_mode);
+EXPORT_SYMBOL(set_color_mode);
 
-int get_ios_color_mode(void)
+int get_color_mode(void)
 {
-	return current_ios_color_mode;
+	return current_color_mode;
 }
-EXPORT_SYMBOL(get_ios_color_mode);
+EXPORT_SYMBOL(get_color_mode);
 
-int set_ios_color_custom(int sat, int contrast, int brightness, int sat_adj)
+int set_color_custom(int sat, int contrast, int brightness, int sat_adj)
 {
 	if (sat < 0)
 		sat = 0;
@@ -330,11 +330,11 @@ int set_ios_color_custom(int sat, int contrast, int brightness, int sat_adj)
 	pox_pq_profiles[COLOR_MODE_CUSTOM].sat_adj = (unsigned int)sat_adj;
 	mutex_unlock(&g_pox_color_mode_lock);
 
-	return set_ios_color_mode(COLOR_MODE_CUSTOM);
+	return set_color_mode(COLOR_MODE_CUSTOM);
 }
-EXPORT_SYMBOL(set_ios_color_custom);
+EXPORT_SYMBOL(set_color_custom);
 
-void get_ios_color_custom(int *sat, int *contrast, int *brightness, int *sat_adj)
+void get_color_custom(int *sat, int *contrast, int *brightness, int *sat_adj)
 {
 	if (sat)
 		*sat = (int)pox_pq_profiles[COLOR_MODE_CUSTOM].sat;
@@ -345,7 +345,7 @@ void get_ios_color_custom(int *sat, int *contrast, int *brightness, int *sat_adj
 	if (sat_adj)
 		*sat_adj = (int)pox_pq_profiles[COLOR_MODE_CUSTOM].sat_adj;
 }
-EXPORT_SYMBOL(get_ios_color_custom);
+EXPORT_SYMBOL(get_color_custom);
 
 static struct DISP_PQ_DC_PARAM g_PQ_DC_Param = {
 param:

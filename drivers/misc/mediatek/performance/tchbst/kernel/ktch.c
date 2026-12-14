@@ -90,7 +90,7 @@ void set_freq(int enable, int core, int freq)
 	}
 
 	if (enable) {
-		/* iOS-grade dual-cluster touch boost:
+		/* Responsive dual-cluster touch boost:
 		 * Little cluster (A55): 1.50 GHz floor
 		 * Big cluster (A76): 1.53 GHz floor
 		 */

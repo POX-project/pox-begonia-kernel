@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
  * Copyright (C) 2026 Pox Kernel Project - TXO R
- * Dedicated Pox Zero Frame-Drop Gaming Mode Controller for Redmi Note 8 Pro (begonia)
+ * Dedicated Pox Kernel Control & Performance Interface for Redmi Note 8 Pro (begonia)
  *
  * Coordinates MediaTek FPSGO Ultra-Rescue, GED GPU Instant Boost,
  * Schedutil Instantaneous Ramp, SchedTune, and COBRA Performance-First PPM.
  */
 
-#define pr_fmt(fmt) "[gaming_mode] " fmt
+#define pr_fmt(fmt) "[pox_control] " fmt
 
 #include <linux/module.h>
 #include <linux/proc_fs.h>
@@ -24,8 +24,10 @@
 #include <linux/sched/loadavg.h>
 #include <linux/slab.h>
 #include <linux/cpufreq.h>
+#include <linux/cred.h>
 
-#include "gaming_mode.h"
+#include "pox_manager.h"
+#include "pox_control.h"
 
 /* External subsystem functions */
 extern int schedutil_set_up_rate_limit_us(int cpu, unsigned int rate_limit_us);
@@ -41,14 +43,15 @@ extern void ged_dvfs_set_gaming_boost(int enable);
 extern void eara_pass_perf_first_hint(int enable);
 extern int boost_write_for_perf_idx(int idx, int boost_value);
 extern int prefer_idle_for_perf_idx(int idx, int prefer_idle);
-extern int set_ios_color_mode(int mode);
-extern int get_ios_color_mode(void);
-extern int set_ios_color_custom(int sat, int contrast, int brightness, int sat_adj);
-extern void get_ios_color_custom(int *sat, int *contrast, int *brightness, int *sat_adj);
+extern int set_color_mode(int mode);
+extern int get_color_mode(void);
+extern int set_color_custom(int sat, int contrast, int brightness, int sat_adj);
+extern void get_color_custom(int *sat, int *contrast, int *brightness, int *sat_adj);
 extern int pox_dynamic_fsync_get(void);
 extern void pox_dynamic_fsync_set(int enable);
 
 static int gaming_mode_state = GAMING_MODE_DISABLED;
+static int kprofiles_custom_active;
 static int user_color_mode_override = -1;
 static int camera_4k60_force = 0;
 /* Power learning counters (read-only via /proc/perfmgr/profile). */
@@ -92,6 +95,77 @@ static int pox_last_vload_mv = 4000;            /* Voltage under load */
 static int pox_last_sag_mv = 100;               /* Measured/predicted voltage sag */
 static int pox_brownout_margin_mv = 600;        /* Terminal voltage safety margin above 3400mV */
 
+#ifdef CONFIG_POX_OVERCLOCK
+#define POX_OC_LITTLE_STOCK_KHZ 2000000U
+#define POX_OC_BIG_STOCK_KHZ 2050000U
+
+static DEFINE_MUTEX(pox_overclock_lock);
+static unsigned int pox_oc_little_khz;
+static unsigned int pox_oc_big_khz;
+static unsigned int pox_oc_gpu_khz;
+
+static ssize_t pox_overclock_show(struct kobject *kobj,
+				  struct kobj_attribute *attr, char *buf)
+{
+	ssize_t len;
+
+	mutex_lock(&pox_overclock_lock);
+	len = scnprintf(buf, PAGE_SIZE, "%u %u %u\n",
+			pox_oc_little_khz, pox_oc_big_khz, pox_oc_gpu_khz);
+	mutex_unlock(&pox_overclock_lock);
+	return len;
+}
+
+/* cpufreq_v1: holds the ceiling where the DVFS hardware reads it. */
+int mt_cpufreq_pox_set_ceiling(unsigned int little, unsigned int big);
+/* gpufreq: the same for the GPU. */
+int mt_gpufreq_pox_set_ceiling(unsigned int khz);
+/* thermal core: the Xiaomi skin-temperature CPU cap, off while overclocked. */
+void pox_thermal_lift_skin_cap(bool lift);
+
+/* "little big [gpu]" ceilings in kHz, 0 meaning stock. Never persisted. */
+static int pox_overclock_apply(const char *buf)
+{
+	unsigned int little, big, gpu = 0;
+	char trailing;
+	int n, ret;
+
+	n = sscanf(buf, "%u %u %u %c", &little, &big, &gpu, &trailing);
+	if (n != 2 && n != 3)
+		return -EINVAL;
+
+	mutex_lock(&pox_overclock_lock);
+	ret = mt_gpufreq_pox_set_ceiling(gpu);
+	if (!ret) {
+		ret = mt_cpufreq_pox_set_ceiling(little, big);
+		if (ret)
+			mt_gpufreq_pox_set_ceiling(pox_oc_gpu_khz);
+	}
+	if (!ret) {
+		WRITE_ONCE(pox_oc_little_khz, little);
+		WRITE_ONCE(pox_oc_big_khz, big);
+		pox_oc_gpu_khz = gpu;
+		pox_thermal_lift_skin_cap(little || big || gpu);
+		cpufreq_update_policy(0);
+		cpufreq_update_policy(6);
+	}
+	mutex_unlock(&pox_overclock_lock);
+	return ret;
+}
+
+static ssize_t pox_overclock_store(struct kobject *kobj,
+				   struct kobj_attribute *attr,
+				   const char *buf, size_t count)
+{
+	int ret = pox_overclock_apply(buf);
+
+	return ret ? ret : count;
+}
+
+static struct kobj_attribute pox_overclock_attr =
+	__ATTR(pox_overclock, 0644, pox_overclock_show, pox_overclock_store);
+#endif
+
 static int pox_cpufreq_policy_notifier(struct notifier_block *nb,
 				       unsigned long val, void *data)
 {
@@ -101,6 +175,18 @@ static int pox_cpufreq_policy_notifier(struct notifier_block *nb,
 	if (val != CPUFREQ_ADJUST || !policy)
 		return 0;
 
+#ifdef CONFIG_POX_OVERCLOCK
+	{
+		unsigned int limit;
+
+		if (policy->cpu < 6)
+			limit = READ_ONCE(pox_oc_little_khz) ?: POX_OC_LITTLE_STOCK_KHZ;
+		else
+			limit = READ_ONCE(pox_oc_big_khz) ?: POX_OC_BIG_STOCK_KHZ;
+		cpufreq_verify_within_limits(policy, policy->cpuinfo.min_freq,
+					     limit);
+	}
+#endif
 	if (ceiling > 0 && policy->cpu >= 6) {
 		cpufreq_verify_within_limits(policy, policy->cpuinfo.min_freq, ceiling);
 	}
@@ -123,41 +209,41 @@ extern unsigned int sysctl_sched_burst_penalty_scale;
 
 int color_mode_set(int mode)
 {
-	return set_ios_color_mode(mode);
+	return set_color_mode(mode);
 }
 EXPORT_SYMBOL(color_mode_set);
 
 int color_mode_get(void)
 {
-	return get_ios_color_mode();
+	return get_color_mode();
 }
 EXPORT_SYMBOL(color_mode_get);
 
 int pox_color_custom_set(int sat, int contrast, int brightness, int sat_adj)
 {
 	user_color_mode_override = COLOR_MODE_CUSTOM;
-	return set_ios_color_custom(sat, contrast, brightness, sat_adj);
+	return set_color_custom(sat, contrast, brightness, sat_adj);
 }
 EXPORT_SYMBOL(pox_color_custom_set);
 
 void pox_color_custom_get(int *sat, int *contrast, int *brightness, int *sat_adj)
 {
-	get_ios_color_custom(sat, contrast, brightness, sat_adj);
+	get_color_custom(sat, contrast, brightness, sat_adj);
 }
 EXPORT_SYMBOL(pox_color_custom_get);
 
-int pox_true_tone_set(int enable)
+int pox_color_reference_set(int enable)
 {
 	user_color_mode_override = enable ? COLOR_MODE_REFERENCE : COLOR_MODE_STANDARD;
-	return set_ios_color_mode(enable ? COLOR_MODE_REFERENCE : COLOR_MODE_STANDARD);
+	return set_color_mode(enable ? COLOR_MODE_REFERENCE : COLOR_MODE_STANDARD);
 }
-EXPORT_SYMBOL(pox_true_tone_set);
+EXPORT_SYMBOL(pox_color_reference_set);
 
-int pox_true_tone_get(void)
+int pox_color_reference_get(void)
 {
-	return (get_ios_color_mode() == COLOR_MODE_REFERENCE) ? 1 : 0;
+	return (get_color_mode() == COLOR_MODE_REFERENCE) ? 1 : 0;
 }
-EXPORT_SYMBOL(pox_true_tone_get);
+EXPORT_SYMBOL(pox_color_reference_get);
 
 int camera_4k60_set(int force)
 {
@@ -174,20 +260,20 @@ int camera_4k60_get(void)
 }
 EXPORT_SYMBOL(camera_4k60_get);
 
-int camera_slog3_set(int enable)
+int camera_log_set(int enable)
 {
 	if (enable)
-		return set_ios_color_mode(COLOR_MODE_SLOG3);
+		return set_color_mode(COLOR_MODE_CINEMA_LOG);
 	else
-		return set_ios_color_mode(COLOR_MODE_REFERENCE);
+		return set_color_mode(COLOR_MODE_REFERENCE);
 }
-EXPORT_SYMBOL(camera_slog3_set);
+EXPORT_SYMBOL(camera_log_set);
 
-int camera_slog3_get(void)
+int camera_log_get(void)
 {
-	return (get_ios_color_mode() == COLOR_MODE_SLOG3) ? 1 : 0;
+	return (get_color_mode() == COLOR_MODE_CINEMA_LOG) ? 1 : 0;
 }
-EXPORT_SYMBOL(camera_slog3_get);
+EXPORT_SYMBOL(camera_log_get);
 
 static void pox_cam_boost_decay_func(struct work_struct *work)
 {
@@ -270,12 +356,10 @@ int torch_brightness_get(void)
 }
 EXPORT_SYMBOL(torch_brightness_get);
 
-/* Pox tri-state adaptive memory engine (HarmonyOS / MGLRU / DAMON lesson,
- * 4.14-safe without backport). Classic LRU only on 4.14, so emulate
- * generational behavior with per-mode headroom + reclaim bias:
+/* Pox tri-state adaptive memory engine (4.14-safe generational & cache reclaim):
  * - gaming: early kswapd (WSF 150) fits 8.3ms 120fps budget, swappiness
  *   100 keeps anon in per-CPU zstd ZRAM (no LMK kills mid-game), pressure
- *   50 retains dentries for instant launch (EROFS-style caching).
+ *   50 retains dentries for instant launch (read-only cache retention).
  * - balanced: WSF 100, pressure 75, same ZRAM speed, throughput dirty 20/10.
  * - powersave: swappiness 60 (less CPU on compression), WSF 50 (fewer
  *   kswapd wakeups), pressure 100 (drop caches), dirty 20/10.
@@ -388,11 +472,13 @@ int gaming_mode_set(int mode)
 {
 	mutex_lock(&gaming_mode_lock);
 
-	if (mode == gaming_mode_state) {
+	if (mode == gaming_mode_state && !kprofiles_custom_active) {
 		pox_health_calibration_sync();
 		mutex_unlock(&gaming_mode_lock);
 		return 0;
 	}
+
+	kprofiles_custom_active = 0;
 
 	/* Dynamic engine health adaptation with hold hysteresis.
 	 * Enter derate at >=45C / <15%, release only when <43C and >20%
@@ -462,13 +548,13 @@ int gaming_mode_set(int mode)
 		/* 4. PPM COBRA Performance-First CPU Budgeting */
 		eara_pass_perf_first_hint(1);
 
-		/* 5. iOS-Style SchedTune QoS: Prioritize Top-App & Foreground */
+		/* 5. Foreground SchedTune QoS: Prioritize Top-App & Foreground */
 		boost_write_for_perf_idx(3, 20);   /* Top-app (Render/Game) boost = 20% */
 		prefer_idle_for_perf_idx(3, 1);    /* Top-app prefers idle Cortex-A76 cores */
 		boost_write_for_perf_idx(1, 5);    /* Foreground boost = 5% */
 		prefer_idle_for_perf_idx(1, 1);
 
-		/* 6. Display Engine: True Tone remains default display profile; gaming mode does not alter display calibration */
+		/* 6. Display Engine: Calibrated D65 reference remains default display profile; gaming mode does not alter display calibration */
 
 		/* 7. Extreme Mode: Lock DRAM to Max OPP 0 (2133MHz) */
 		if (mode >= GAMING_MODE_EXTREME)
@@ -533,7 +619,7 @@ int gaming_mode_set(int mode)
 		boost_write_for_perf_idx(1, 0);
 		prefer_idle_for_perf_idx(1, 0);
 
-		/* 6. Display Engine: True Tone remains default display profile */
+		/* 6. Display Engine: Calibrated D65 reference remains default display profile */
 
 		/* 7. Release DRAM Boost */
 		fbt_boost_dram(0);
@@ -593,7 +679,7 @@ int gaming_mode_set(int mode)
 		boost_write_for_perf_idx(1, 0);
 		prefer_idle_for_perf_idx(1, 0);
 
-		/* 6. Display Engine: True Tone remains default display profile */
+		/* 6. Display Engine: Calibrated D65 reference remains default display profile */
 
 		/* 7. Release DRAM Boost */
 		fbt_boost_dram(0);
@@ -737,7 +823,8 @@ static void pox_dynamic_evaluate(struct work_struct *work)
 	int eff;
 
 	mutex_lock(&gaming_mode_lock);
-	eff = pox_dynamic_effective(pox_pwr_hint);
+	eff = kprofiles_custom_active ? gaming_mode_state :
+		pox_dynamic_effective(pox_pwr_hint);
 	if (eff != gaming_mode_state) {
 		mutex_unlock(&gaming_mode_lock);
 		gaming_mode_set(eff);
@@ -782,7 +869,7 @@ EXPORT_SYMBOL(pox_gaming_mode_get);
 static int gaming_mode_proc_show(struct seq_file *m, void *v)
 {
 	int state = gaming_mode_get();
-	int color_st = get_ios_color_mode();
+	int color_st = get_color_mode();
 
 	seq_printf(m, "gaming_mode: %d\n", state);
 	seq_printf(m, "engine: dynamic-autonomous (%s, hint %d%s, votes g%d/i%d/x%d/s%d)\n",
@@ -790,40 +877,11 @@ static int gaming_mode_proc_show(struct seq_file *m, void *v)
 		pox_pwr_derate_hold ? ", health-derated" : "",
 		pox_dyn_game_votes, pox_dyn_idle_votes,
 		pox_dyn_extreme_votes, pox_dyn_save_votes);
-	if (state == GAMING_MODE_EXTREME)
-		seq_printf(m, "status: EXTREME GAMING MODE (Locked Max DRAM OPP + Zero Frame Drops)\n");
-	else if (state == GAMING_MODE_ENABLED)
-		seq_printf(m, "status: GAMING MODE ACTIVE (Zero Frame Drops Enabled)\n");
-	else if (state == GAMING_MODE_POWERSAVE)
-		seq_printf(m, "status: ULTRA POWER SAVER PROFILE (10%% Headroom + Little Core Affinity + Max Battery)\n");
-	else
-		seq_printf(m, "status: BALANCED PROFILE (iOS Fluidity & Real Colors Active)\n");
-
-	seq_printf(m, "features:\n");
-	seq_printf(m, "  - ultra_rescue: %s\n", (state > 0) ? "enabled (DRAM boost on hitch)" : "disabled");
-	seq_printf(m, "  - rescue_percent: %d%%\n", (state > 0) ? 20 : (state < 0 ? 50 : 33));
-	seq_printf(m, "  - variance_sensitivity: %d\n", (state > 0) ? 15 : (state < 0 ? 50 : 40));
-	seq_printf(m, "  - big_core_hold_rate (bhr): %d\n", (state > 0) ? 15 : (state < 0 ? 0 : 5));
-	seq_printf(m, "  - schedutil_ramp_up: %d us\n", (state > 0) ? 500 : (state < 0 ? 2000 : 500));
-	seq_printf(m, "  - schedutil_hold_down: %d us\n", (state > 0) ? 20000 : (state < 0 ? 2000 : 10000));
-	seq_printf(m, "  - gpu_touch_boost: %s\n", (state > 0) ? "enabled" : (state < 0 ? "powersave" : "balanced"));
-	seq_printf(m, "  - gpu_dvfs_margin: %s\n", (state > 0) ? "+20% (PERF)" : "default");
-	seq_printf(m, "  - ppm_cobra_budget: %s\n", (state > 0) ? "Performance-First (A76 prioritized)" : (state < 0 ? "Power-First (A55 Little packed)" : "Balanced"));
-	seq_printf(m, "  - top_app_boost: %d%%\n", (state > 0) ? 20 : (state < 0 ? 0 : 5));
-	seq_printf(m, "  - eas_capacity_margin: %d (%d%% headroom)\n",
-		(state > 0) ? 1350 : (state < 0 ? 1126 : 1280),
-		(state > 0) ? 32 : (state < 0 ? 10 : 25));
-	seq_printf(m, "  - top_app_prefer_idle: %s\n", (state < 0) ? "disabled (pack to Little)" : "enabled");
-	seq_printf(m, "  - true_tone: %s (Calibrated D65 Liquid Retina Reference [DEFAULT])\n",
-		(color_st == COLOR_MODE_REFERENCE) ? "active" : "standby");
-	seq_printf(m, "  - video_clock_floor: active (anti-lag enabled)\n");
-	seq_printf(m, "  - display_ddr_floor: LP4-2100 minimum\n");
-	seq_printf(m, "  - cfs_latency: 4 ms (500 us preemption, unscaled)\n");
-	seq_printf(m, "  - timer_hz: %d Hz (3.33 ms jiffy, display-synced)\n", HZ);
-	seq_printf(m, "  - io_scheduler: deadline (guaranteed UFS read latency)\n");
-	seq_printf(m, "  - tcp_congestion: bbr (low bufferbloat)\n");
-	seq_printf(m, "  - hardware_touch_boost: enabled (A55@1.50GHz / A76@1.53GHz + 60%% TA uclamp)\n");
-	seq_printf(m, "  - camera_4k_60fps: unlocked (Samsung GW1 16MP@60fps)\n");
+	seq_printf(m, "status: %s\n",
+		   state == GAMING_MODE_EXTREME ? "Extreme" :
+		   state == GAMING_MODE_ENABLED ? "Gaming" :
+		   state == GAMING_MODE_POWERSAVE ? "Powersave" : "Balanced");
+	seq_printf(m, "color_mode: %d\n", color_st);
 	return 0;
 }
 
@@ -896,17 +954,17 @@ static const struct file_operations gaming_mode_proc_fops = {
 
 static int color_mode_proc_show(struct seq_file *m, void *v)
 {
-	int mode = get_ios_color_mode();
+	int mode = get_color_mode();
 
 	seq_printf(m, "color_mode: %d\n", mode);
 	if (mode == COLOR_MODE_CUSTOM)
 		seq_printf(m, "status: Custom User Profile\n");
-	else if (mode == COLOR_MODE_SLOG3)
-		seq_printf(m, "status: Sony S-Log3 / Cinema Flat Profile (Logarithmic Dynamic Range for LUT Grading)\n");
+	else if (mode == COLOR_MODE_CINEMA_LOG)
+		seq_printf(m, "status: Cinema Log / Flat Profile (Logarithmic Dynamic Range for LUT Grading)\n");
 	else if (mode == COLOR_MODE_VIVID)
-		seq_printf(m, "status: iOS Vivid / Cinema HDR\n");
+		seq_printf(m, "status: Vivid / Cinema HDR\n");
 	else if (mode == COLOR_MODE_REFERENCE)
-		seq_printf(m, "status: True Tone / iOS Reference (Calibrated D65 Liquid Retina) [DEFAULT]\n");
+		seq_printf(m, "status: Calibrated D65 Color Reference [DEFAULT]\n");
 	else
 		seq_printf(m, "status: Standard Neutral\n");
 	return 0;
@@ -939,7 +997,7 @@ static ssize_t color_mode_proc_write(struct file *file, const char __user *ubuf,
 		val = 4;
 
 	user_color_mode_override = val;
-	set_ios_color_mode(val);
+	set_color_mode(val);
 	return count;
 }
 
@@ -961,7 +1019,7 @@ static int color_custom_proc_show(struct seq_file *m, void *v)
 {
 	int sat = 4, con = 4, bri = 4, sat_adj = 0;
 
-	get_ios_color_custom(&sat, &con, &bri, &sat_adj);
+	get_color_custom(&sat, &con, &bri, &sat_adj);
 	seq_printf(m, "sat: %d\ncontrast: %d\nbrightness: %d\nsat_adj: %d\nvalues: %d %d %d %d\n",
 		   sat, con, bri, sat_adj, sat, con, bri, sat_adj);
 	return 0;
@@ -1005,16 +1063,16 @@ static const struct file_operations color_custom_proc_fops = {
 	.release = single_release,
 };
 
-static int true_tone_proc_show(struct seq_file *m, void *v)
+static int color_reference_proc_show(struct seq_file *m, void *v)
 {
-	int tt = pox_true_tone_get();
-	seq_printf(m, "true_tone: %d\n", tt);
-	seq_printf(m, "status: %s\n", tt ? "enabled (Calibrated D65 Liquid Retina Reference [DEFAULT])" : "disabled (Standard Neutral)");
+	int ref = pox_color_reference_get();
+	seq_printf(m, "color_reference: %d\n", ref);
+	seq_printf(m, "status: %s\n", ref ? "enabled (Calibrated D65 Reference [DEFAULT])" : "disabled (Standard Neutral)");
 	return 0;
 }
 
-static ssize_t true_tone_proc_write(struct file *file, const char __user *ubuf,
-				    size_t count, loff_t *ppos)
+static ssize_t color_reference_proc_write(struct file *file, const char __user *ubuf,
+					  size_t count, loff_t *ppos)
 {
 	char buf[16];
 	int val = 0;
@@ -1034,20 +1092,20 @@ static ssize_t true_tone_proc_write(struct file *file, const char __user *ubuf,
 	if (kstrtoint(buf, 10, &val) < 0)
 		return -EINVAL;
 
-	pox_true_tone_set(val ? 1 : 0);
+	pox_color_reference_set(val ? 1 : 0);
 	return count;
 }
 
-static int true_tone_proc_open(struct inode *inode, struct file *file)
+static int color_reference_proc_open(struct inode *inode, struct file *file)
 {
-	return single_open(file, true_tone_proc_show, NULL);
+	return single_open(file, color_reference_proc_show, NULL);
 }
 
-static const struct file_operations true_tone_proc_fops = {
+static const struct file_operations color_reference_proc_fops = {
 	.owner   = THIS_MODULE,
-	.open    = true_tone_proc_open,
+	.open    = color_reference_proc_open,
 	.read    = seq_read,
-	.write   = true_tone_proc_write,
+	.write   = color_reference_proc_write,
 	.llseek  = seq_lseek,
 	.release = single_release,
 };
@@ -1136,12 +1194,17 @@ static ssize_t torch_brightness_proc_write(struct file *file, const char __user 
 	char buf[16];
 	int val = 0;
 	size_t len;
-	/* Pox standout: intentional safe-rootless torch grading (0666).
-	 * No CAP_SYS_ADMIN so flashlight apps work without root.
+	/* Torch grading without root, for the verified Manager.
 	 * Safety lives in pox_torch_brightness_set(): clamp sel 0..24
 	 * (25..325mA/ch), 5-min auto-timeout, mutex, camera arbitration.
 	 * Here: reject oversize fuzz, clamp 0..255, rate-limit strobing. */
 	static unsigned long last_jiffies;
+
+#ifdef CONFIG_POX_MANAGER_ACCESS
+	/* Without root, only the verified Manager changes controls. */
+	if (!pox_caller_may_tune() || !pox_opener_may_tune(file))
+		return -EPERM;
+#endif
 	if (count == 0)
 		return 0;
 	if (count >= sizeof(buf))
@@ -1244,20 +1307,20 @@ static const struct file_operations torch_info_proc_fops = {
 
 static int camera_profile_proc_show(struct seq_file *m, void *v)
 {
-	int mode = get_ios_color_mode();
+	int mode = get_color_mode();
 
 	seq_printf(m, "camera_profile: %d\n", mode);
-	if (mode == COLOR_MODE_SLOG3)
-		seq_printf(m, "profile_name: Sony S-Log3 / Cinema Flat (Wide Dynamic Range for LUT Grading)\n");
+	if (mode == COLOR_MODE_CINEMA_LOG)
+		seq_printf(m, "profile_name: Cinema Log / Flat (Wide Dynamic Range for LUT Grading)\n");
 	else if (mode == COLOR_MODE_VIVID)
-		seq_printf(m, "profile_name: iOS Vivid / Cinema (Enhanced Dynamic Range)\n");
+		seq_printf(m, "profile_name: Vivid / Cinema (Enhanced Dynamic Range)\n");
 	else if (mode == COLOR_MODE_REFERENCE)
-		seq_printf(m, "profile_name: iOS TrueColor Reference (Calibrated D65 Liquid Retina)\n");
+		seq_printf(m, "profile_name: Calibrated D65 Color Reference\n");
 	else
 		seq_printf(m, "profile_name: Standard Rec.709 Neutral\n");
 
 	seq_printf(m, "camera_4k60_force: %d\n", camera_4k60_get());
-	seq_printf(m, "slog3_active: %d\n", camera_slog3_get());
+	seq_printf(m, "camera_log_active: %d\n", camera_log_get());
 	seq_printf(m, "launch_boost_active_sessions: %d\n", atomic_read(&pox_cam_active_sessions));
 
 	seq_printf(m, "capabilities:\n");
@@ -1266,7 +1329,7 @@ static int camera_profile_proc_show(struct seq_file *m, void *v)
 	seq_printf(m, "  - venc_clock: active-session floor (anti-collapse)\n");
 	seq_printf(m, "  - memory_qos_floor: LP4-2100 (HRT_LEVEL0 DDR floor)\n");
 	seq_printf(m, "  - zero_shutter_lag: supported (2-frame delay pipeline)\n");
-	seq_printf(m, "  - log_transfer_function: %s\n", (mode == COLOR_MODE_SLOG3) ? "S-Log3 Logarithmic (42% Middle Gray, 61% 90-White)" : "Rec.709 Standard");
+	seq_printf(m, "  - log_transfer_function: %s\n", (mode == COLOR_MODE_CINEMA_LOG) ? "Cinema Log Logarithmic (42% Middle Gray, 61% 90-White)" : "Rec.709 Standard");
 	return 0;
 }
 
@@ -1341,16 +1404,16 @@ static const struct file_operations camera_4k60_proc_fops = {
 	.release = single_release,
 };
 
-/* ------------------ Sony S-Log3 ProcFS ------------------ */
+/* ------------------ Cinema Log ProcFS ------------------ */
 
-static int slog3_proc_show(struct seq_file *m, void *v)
+static int camera_log_proc_show(struct seq_file *m, void *v)
 {
-	seq_printf(m, "%d\n", camera_slog3_get());
+	seq_printf(m, "%d\n", camera_log_get());
 	return 0;
 }
 
-static ssize_t slog3_proc_write(struct file *file, const char __user *ubuf,
-				size_t count, loff_t *ppos)
+static ssize_t camera_log_proc_write(struct file *file, const char __user *ubuf,
+				     size_t count, loff_t *ppos)
 {
 	char buf[16];
 	int val = 0;
@@ -1374,20 +1437,20 @@ static ssize_t slog3_proc_write(struct file *file, const char __user *ubuf,
 	if (sscanf(buf, "%d", &val) != 1)
 		return -EINVAL;
 
-	camera_slog3_set(val);
+	camera_log_set(val);
 	return count;
 }
 
-static int slog3_proc_open(struct inode *inode, struct file *file)
+static int camera_log_proc_open(struct inode *inode, struct file *file)
 {
-	return single_open(file, slog3_proc_show, NULL);
+	return single_open(file, camera_log_proc_show, NULL);
 }
 
-static const struct file_operations slog3_proc_fops = {
+static const struct file_operations camera_log_proc_fops = {
 	.owner   = THIS_MODULE,
-	.open    = slog3_proc_open,
+	.open    = camera_log_proc_open,
 	.read    = seq_read,
-	.write   = slog3_proc_write,
+	.write   = camera_log_proc_write,
 	.llseek  = seq_lseek,
 	.release = single_release,
 };
@@ -1427,7 +1490,7 @@ static struct kobj_attribute gaming_mode_kobj_attr =
 static ssize_t color_mode_sysfs_show(struct kobject *kobj,
 				     struct kobj_attribute *attr, char *buf)
 {
-	return sprintf(buf, "%d\n", get_ios_color_mode());
+	return sprintf(buf, "%d\n", get_color_mode());
 }
 
 static ssize_t color_mode_sysfs_store(struct kobject *kobj,
@@ -1448,7 +1511,7 @@ static ssize_t color_mode_sysfs_store(struct kobject *kobj,
 		val = 4;
 
 	user_color_mode_override = val;
-	set_ios_color_mode(val);
+	set_color_mode(val);
 	return count;
 }
 
@@ -1460,7 +1523,7 @@ static ssize_t color_custom_sysfs_show(struct kobject *kobj,
 {
 	int sat = 4, con = 4, bri = 4, sat_adj = 0;
 
-	get_ios_color_custom(&sat, &con, &bri, &sat_adj);
+	get_color_custom(&sat, &con, &bri, &sat_adj);
 	return sprintf(buf, "%d %d %d %d\n", sat, con, bri, sat_adj);
 }
 
@@ -1488,15 +1551,15 @@ static struct kobj_attribute color_custom_kobj_attr =
 static struct kobj_attribute camera_profile_kobj_attr =
 	__ATTR(camera_profile, 0644, color_mode_sysfs_show, color_mode_sysfs_store);
 
-static ssize_t true_tone_sysfs_show(struct kobject *kobj,
-				    struct kobj_attribute *attr, char *buf)
+static ssize_t color_reference_sysfs_show(struct kobject *kobj,
+					  struct kobj_attribute *attr, char *buf)
 {
-	return sprintf(buf, "%d\n", pox_true_tone_get());
+	return sprintf(buf, "%d\n", pox_color_reference_get());
 }
 
-static ssize_t true_tone_sysfs_store(struct kobject *kobj,
-				     struct kobj_attribute *attr,
-				     const char *buf, size_t count)
+static ssize_t color_reference_sysfs_store(struct kobject *kobj,
+					   struct kobj_attribute *attr,
+					   const char *buf, size_t count)
 {
 	int val = 0;
 
@@ -1506,12 +1569,15 @@ static ssize_t true_tone_sysfs_store(struct kobject *kobj,
 	if (kstrtoint(buf, 10, &val) != 0)
 		return -EINVAL;
 
-	pox_true_tone_set(val ? 1 : 0);
+	pox_color_reference_set(val ? 1 : 0);
 	return count;
 }
 
-static struct kobj_attribute true_tone_kobj_attr =
-	__ATTR(true_tone, 0644, true_tone_sysfs_show, true_tone_sysfs_store);
+static struct kobj_attribute color_reference_kobj_attr =
+	__ATTR(color_reference, 0644, color_reference_sysfs_show, color_reference_sysfs_store);
+
+static struct kobj_attribute true_tone_compat_kobj_attr =
+	__ATTR(true_tone, 0644, color_reference_sysfs_show, color_reference_sysfs_store);
 
 static ssize_t hbm_mode_sysfs_show(struct kobject *kobj,
 				   struct kobj_attribute *attr, char *buf)
@@ -1553,9 +1619,15 @@ static ssize_t torch_brightness_sysfs_store(struct kobject *kobj,
 					    const char *buf, size_t count)
 {
 	int val = 0;
-	/* Safe-rootless mirror of proc write: keep 0666 for flashlight
-	 * apps, clamp + 20ms anti-strobe. Hardware ceiling in driver. */
+	/* Mirror of the proc write: clamp + 20ms anti-strobe. Hardware
+	 * ceiling in driver. */
 	static unsigned long last_jiffies_sysfs;
+
+#ifdef CONFIG_POX_MANAGER_ACCESS
+	/* Without root, only the verified Manager changes controls. */
+	if (!pox_caller_may_tune())
+		return -EPERM;
+#endif
 
 	if (kstrtoint(buf, 10, &val) < 0)
 		return -EINVAL;
@@ -1610,15 +1682,15 @@ static ssize_t camera_4k60_sysfs_store(struct kobject *kobj,
 static struct kobj_attribute camera_4k60_kobj_attr =
 	__ATTR(camera_4k60, 0644, camera_4k60_sysfs_show, camera_4k60_sysfs_store);
 
-static ssize_t slog3_sysfs_show(struct kobject *kobj,
-				struct kobj_attribute *attr, char *buf)
+static ssize_t camera_log_sysfs_show(struct kobject *kobj,
+				     struct kobj_attribute *attr, char *buf)
 {
-	return sprintf(buf, "%d\n", camera_slog3_get());
+	return sprintf(buf, "%d\n", camera_log_get());
 }
 
-static ssize_t slog3_sysfs_store(struct kobject *kobj,
-				 struct kobj_attribute *attr,
-				 const char *buf, size_t count)
+static ssize_t camera_log_sysfs_store(struct kobject *kobj,
+				      struct kobj_attribute *attr,
+				      const char *buf, size_t count)
 {
 	int val = 0;
 
@@ -1628,12 +1700,15 @@ static ssize_t slog3_sysfs_store(struct kobject *kobj,
 	if (sscanf(buf, "%d", &val) != 1)
 		return -EINVAL;
 
-	camera_slog3_set(val);
+	camera_log_set(val);
 	return count;
 }
 
-static struct kobj_attribute slog3_kobj_attr =
-	__ATTR(slog3, 0644, slog3_sysfs_show, slog3_sysfs_store);
+static struct kobj_attribute camera_log_kobj_attr =
+	__ATTR(camera_log, 0644, camera_log_sysfs_show, camera_log_sysfs_store);
+
+static struct kobj_attribute slog3_compat_kobj_attr =
+	__ATTR(slog3, 0644, camera_log_sysfs_show, camera_log_sysfs_store);
 
 /* =========================================================================
  * Kprofiles Compatibility Subsystem
@@ -1641,7 +1716,6 @@ static struct kobj_attribute slog3_kobj_attr =
  * Modes: 0=Disabled/None, 1=Battery, 2=Balanced, 3=Performance, 4=Custom
  * ========================================================================= */
 
-static int kprofiles_custom_active;
 
 static struct pox_kprofile_custom_tunables pox_custom_kp = {
 	.schedutil_up_little_us = 500,
@@ -1702,6 +1776,7 @@ int pox_kprofile_custom_set(const struct pox_kprofile_custom_tunables *tunables)
 	if (!tunables)
 		return -EINVAL;
 
+	mutex_lock(&gaming_mode_lock);
 	pox_custom_kp = *tunables;
 
 	/* Clamp within safe hardware bounds */
@@ -1731,6 +1806,7 @@ int pox_kprofile_custom_set(const struct pox_kprofile_custom_tunables *tunables)
 
 	if (kprofiles_custom_active)
 		pox_kprofile_apply_custom_hardware();
+	mutex_unlock(&gaming_mode_lock);
 
 	return 0;
 }
@@ -1738,8 +1814,11 @@ EXPORT_SYMBOL(pox_kprofile_custom_set);
 
 void pox_kprofile_custom_get(struct pox_kprofile_custom_tunables *tunables)
 {
-	if (tunables)
+	if (tunables) {
+		mutex_lock(&gaming_mode_lock);
 		*tunables = pox_custom_kp;
+		mutex_unlock(&gaming_mode_lock);
+	}
 }
 EXPORT_SYMBOL(pox_kprofile_custom_get);
 
@@ -1767,12 +1846,13 @@ EXPORT_SYMBOL(kprofiles_mode_get);
 int kprofiles_mode_set(int mode)
 {
 	if (mode == 4) {
+		mutex_lock(&gaming_mode_lock);
 		kprofiles_custom_active = 1;
 		pox_kprofile_apply_custom_hardware();
+		mutex_unlock(&gaming_mode_lock);
 		return 0;
 	}
 
-	kprofiles_custom_active = 0;
 	switch (mode) {
 	case 1: /* Battery / Powersave */
 		return gaming_mode_set(GAMING_MODE_POWERSAVE);
@@ -2014,6 +2094,41 @@ int pox_opp_voltage_guard_set(int enable)
 }
 EXPORT_SYMBOL(pox_opp_voltage_guard_set);
 
+/* Parse and range-check an integer sysfs input from a privileged caller. */
+static int pox_parse_sysfs_int_range(const char *buf, int min_val,
+				     int max_val, int *out)
+{
+	int val = 0;
+
+	if (!capable(CAP_SYS_ADMIN))
+		return -EPERM;
+
+	if (kstrtoint(buf, 10, &val) < 0)
+		return -EINVAL;
+
+	if (val < min_val || val > max_val)
+		return -EINVAL;
+
+	*out = val;
+	return 0;
+}
+
+/* Copy a bounded procfs integer string and validate it in [min_val, max_val]. */
+static int pox_parse_proc_int_range(const char __user *ubuf, size_t count,
+				    int min_val, int max_val, int *out)
+{
+	char kbuf[32];
+
+	if (count >= sizeof(kbuf))
+		return -EINVAL;
+
+	if (copy_from_user(kbuf, ubuf, count))
+		return -EFAULT;
+
+	kbuf[count] = '\0';
+	return pox_parse_sysfs_int_range(strim(kbuf), min_val, max_val, out);
+}
+
 static ssize_t health_calibration_sysfs_show(struct kobject *kobj,
 					     struct kobj_attribute *attr, char *buf)
 {
@@ -2025,15 +2140,14 @@ static ssize_t health_calibration_sysfs_store(struct kobject *kobj,
 					      const char *buf, size_t count)
 {
 	int val = 0;
+	int ret;
 
-	if (!capable(CAP_SYS_ADMIN))
-		return -EPERM;
+	ret = pox_parse_sysfs_int_range(buf, 0, 3, &val);
+	if (ret < 0)
+		return ret;
 
-	if (kstrtoint(buf, 10, &val) < 0)
-		return -EINVAL;
-
-	pox_health_calibration_set(val);
-	return count;
+	ret = pox_health_calibration_set(val);
+	return ret < 0 ? ret : count;
 }
 
 static struct kobj_attribute health_calibration_kobj_attr =
@@ -2051,12 +2165,11 @@ static ssize_t opp_voltage_guard_sysfs_store(struct kobject *kobj,
 					     const char *buf, size_t count)
 {
 	int val = 0;
+	int ret;
 
-	if (!capable(CAP_SYS_ADMIN))
-		return -EPERM;
-
-	if (kstrtoint(buf, 10, &val) < 0)
-		return -EINVAL;
+	ret = pox_parse_sysfs_int_range(buf, 0, 1, &val);
+	if (ret < 0)
+		return ret;
 
 	pox_opp_voltage_guard_set(val);
 	return count;
@@ -2080,18 +2193,12 @@ static ssize_t opp_voltage_guard_proc_write(struct file *file,
 					    const char __user *buffer,
 					    size_t count, loff_t *pos)
 {
-	char kbuf[32];
-	int val;
+	int val = 0;
+	int ret;
 
-	if (count >= sizeof(kbuf))
-		return -EINVAL;
-
-	if (copy_from_user(kbuf, buffer, count))
-		return -EFAULT;
-
-	kbuf[count] = '\0';
-	if (kstrtoint(strim(kbuf), 10, &val) < 0)
-		return -EINVAL;
+	ret = pox_parse_proc_int_range(buffer, count, 0, 1, &val);
+	if (ret < 0)
+		return ret;
 
 	pox_opp_voltage_guard_set(val);
 	return count;
@@ -2119,21 +2226,15 @@ static int health_calibration_proc_open(struct inode *inode, struct file *file)
 static ssize_t health_calibration_proc_write(struct file *file, const char __user *buffer,
 					     size_t count, loff_t *pos)
 {
-	char kbuf[32];
-	int val;
+	int val = 0;
+	int ret;
 
-	if (count >= sizeof(kbuf))
-		return -EINVAL;
+	ret = pox_parse_proc_int_range(buffer, count, 0, 3, &val);
+	if (ret < 0)
+		return ret;
 
-	if (copy_from_user(kbuf, buffer, count))
-		return -EFAULT;
-
-	kbuf[count] = '\0';
-	if (kstrtoint(strim(kbuf), 10, &val) < 0)
-		return -EINVAL;
-
-	pox_health_calibration_set(val);
-	return count;
+	ret = pox_health_calibration_set(val);
+	return ret < 0 ? ret : count;
 }
 
 static const struct file_operations health_calibration_proc_fops = {
@@ -2591,21 +2692,21 @@ static const struct file_operations sched_bore_proc_fops = {
 };
 
 /* =========================================================================
- * DriveDroid & Hardware USB CD-ROM Emulation Interface
+ * Hardware USB CD-ROM Emulation Interface
  * ========================================================================= */
 
 static int pox_usb_cdrom_mode = 0;
 
 int pox_usb_cdrom_get(void)
 {
-	return pox_usb_cdrom_mode;
+	return READ_ONCE(pox_usb_cdrom_mode);
 }
 EXPORT_SYMBOL(pox_usb_cdrom_get);
 
 int pox_usb_cdrom_set(int mode)
 {
-	pox_usb_cdrom_mode = mode ? 1 : 0;
-	pr_info("POX USB CD-ROM DriveDroid Emulation set to: %d\n", pox_usb_cdrom_mode);
+	WRITE_ONCE(pox_usb_cdrom_mode, !!mode);
+	pr_info("POX USB CD-ROM Emulation set to: %d\n", pox_usb_cdrom_mode);
 	return 0;
 }
 EXPORT_SYMBOL(pox_usb_cdrom_set);
@@ -2621,12 +2722,11 @@ static ssize_t usb_cdrom_sysfs_store(struct kobject *kobj,
 				     const char *buf, size_t count)
 {
 	int val = 0;
+	int ret;
 
-	if (!capable(CAP_SYS_ADMIN))
-		return -EPERM;
-
-	if (kstrtoint(buf, 10, &val) < 0)
-		return -EINVAL;
+	ret = pox_parse_sysfs_int_range(buf, 0, 1, &val);
+	if (ret < 0)
+		return ret;
 
 	pox_usb_cdrom_set(val);
 	return count;
@@ -2649,18 +2749,12 @@ static int usb_cdrom_proc_open(struct inode *inode, struct file *file)
 static ssize_t usb_cdrom_proc_write(struct file *file, const char __user *buffer,
 				    size_t count, loff_t *pos)
 {
-	char kbuf[32];
-	int val;
+	int val = 0;
+	int ret;
 
-	if (count >= sizeof(kbuf))
-		return -EINVAL;
-
-	if (copy_from_user(kbuf, buffer, count))
-		return -EFAULT;
-
-	kbuf[count] = '\0';
-	if (kstrtoint(strim(kbuf), 10, &val) < 0)
-		return -EINVAL;
+	ret = pox_parse_proc_int_range(buffer, count, 0, 1, &val);
+	if (ret < 0)
+		return ret;
 
 	pox_usb_cdrom_set(val);
 	return count;
@@ -3362,56 +3456,11 @@ static const struct file_operations active_mic_proc_fops = {
 extern int pox_dynamic_fsync_get(void);
 extern void pox_dynamic_fsync_set(int enable);
 
-static int dynamic_fsync_proc_show(struct seq_file *m, void *v)
-{
-	seq_printf(m, "%d\n", pox_dynamic_fsync_get());
-	return 0;
-}
-
-static int dynamic_fsync_proc_open(struct inode *inode, struct file *file)
-{
-	return single_open(file, dynamic_fsync_proc_show, NULL);
-}
-
-static ssize_t dynamic_fsync_proc_write(struct file *file, const char __user *buffer,
-					size_t count, loff_t *pos)
-{
-	char buf[16];
-	int val;
-
-	if (!capable(CAP_SYS_ADMIN))
-		return -EPERM;
-
-	if (count >= sizeof(buf))
-		return -EINVAL;
-	if (copy_from_user(buf, buffer, count))
-		return -EFAULT;
-	buf[count] = '\0';
-
-	if (kstrtoint(buf, 10, &val) < 0)
-		return -EINVAL;
-
-	if (val < 0 || val > 1)
-		return -EINVAL;
-
-	pox_dynamic_fsync_set(val);
-	return count;
-}
-
-static const struct file_operations dynamic_fsync_proc_fops = {
-	.open    = dynamic_fsync_proc_open,
-	.read    = seq_read,
-	.write   = dynamic_fsync_proc_write,
-	.llseek  = seq_lseek,
-	.release = single_release,
-};
-
-/* Unified Observability Hardware Profile Meta-Node (Section 10) */
 static int profile_proc_show(struct seq_file *m, void *v)
 {
 	char bat_buf[128];
 	int g_mode = gaming_mode_get();
-	int c_mode = get_ios_color_mode();
+	int c_mode = get_color_mode();
 	int h_mode = hbm_mode_get();
 	int t_bri = torch_brightness_get();
 	int dt2w = pox_dt2w_get();
@@ -3423,7 +3472,7 @@ static int profile_proc_show(struct seq_file *m, void *v)
 	int t_game = pox_touch_game_mode_get();
 	int t_sens = pox_touch_sensitivity_get();
 	int cam_4k = camera_4k60_get();
-	int cam_slog = camera_slog3_get();
+	int cam_log = camera_log_get();
 	int wl_blk = pox_wakelock_blocker_get();
 	int fast_chg = pox_fast_charge_get();
 
@@ -3433,10 +3482,10 @@ static int profile_proc_show(struct seq_file *m, void *v)
 	seq_printf(m, "=== POX KERNEL HARDWARE PROFILE ===\n");
 	seq_printf(m, "gaming_mode: %d (%s)\n", g_mode,
 		   g_mode == 2 ? "EXTREME" : (g_mode == 1 ? "GAMING" : (g_mode == -1 ? "POWERSAVE" : "BALANCED")));
-	seq_printf(m, "true_tone: %d (%s)\n", pox_true_tone_get(),
-		   pox_true_tone_get() ? "ENABLED [DEFAULT]" : "DISABLED");
+	seq_printf(m, "color_reference: %d (%s)\n", pox_color_reference_get(),
+		   pox_color_reference_get() ? "ENABLED [DEFAULT]" : "DISABLED");
 	seq_printf(m, "color_mode: %d (%s)\n", c_mode,
-		   c_mode == 4 ? "CUSTOM" : (c_mode == 3 ? "SLOG3" : (c_mode == 2 ? "VIVID" : (c_mode == 1 ? "REFERENCE_D65" : "STANDARD"))));
+		   c_mode == 4 ? "CUSTOM" : (c_mode == 3 ? "CINEMA_LOG" : (c_mode == 2 ? "VIVID" : (c_mode == 1 ? "REFERENCE_D65" : "STANDARD"))));
 	seq_printf(m, "hbm_mode: %d (%s)\n", h_mode,
 		   h_mode == 3 ? "L3_PEAK" : (h_mode == 2 ? "L2_HIGH" : (h_mode == 1 ? "L1_BOOST" : "OFF")));
 	seq_printf(m, "touch_game_mode: %d\n", t_game);
@@ -3454,7 +3503,7 @@ static int profile_proc_show(struct seq_file *m, void *v)
 	seq_printf(m, "torch_brightness: %d\n", t_bri);
 	seq_printf(m, "dynamic_fsync: %d\n", dyn_fsync);
 	seq_printf(m, "camera_4k60: %d\n", cam_4k);
-	seq_printf(m, "camera_slog3: %d\n", cam_slog);
+	seq_printf(m, "camera_log: %d\n", cam_log);
 	seq_printf(m, "wakelock_blocker: %d\n", wl_blk);
 	seq_printf(m, "memory: swappiness=%d wmark_scale=%d vfs_pressure=%d cluster=%d dirty=%d/%d zram=zstd-percpu\n",
 		vm_swappiness, watermark_scale_factor, sysctl_vfs_cache_pressure,
@@ -3484,6 +3533,162 @@ static const struct file_operations profile_proc_fops = {
  * Eliminates multi-process shell IPC overhead and prevents ADB/PC lag
  * ========================================================================= */
 
+/* What this kernel is, for any app to show. Nothing here is secret. */
+static int pox_build_proc_show(struct seq_file *m, void *v)
+{
+	seq_printf(m, "version=%s\n", CONFIG_POX_VERSION);
+	seq_printf(m, "channel=%s\n", CONFIG_POX_CHANNEL);
+	seq_printf(m, "variant=%s\n", CONFIG_POX_VARIANT);
+	return 0;
+}
+
+static int pox_build_proc_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, pox_build_proc_show, NULL);
+}
+
+static const struct file_operations pox_build_proc_fops = {
+	.owner = THIS_MODULE,
+	.open = pox_build_proc_open,
+	.read = seq_read,
+	.llseek = seq_lseek,
+	.release = single_release,
+};
+
+#ifdef CONFIG_POX_MANAGER_ACCESS
+/*
+ * Android UID of the installed Pox Manager, or 0 for none. The app registers
+ * itself through /proc/perfmgr/manager_uid. SELinux reads it to let that one
+ * app reach pox_config, pox_monitor and pox_tune without root.
+ */
+unsigned int pox_manager_uid;
+
+static bool pox_caller_is_manager(void)
+{
+	unsigned int uid = READ_ONCE(pox_manager_uid);
+
+	return uid && from_kuid(&init_user_ns, current_uid()) == uid;
+}
+
+/* Settings the unrooted Manager may change. Protections are not listed. */
+bool pox_caller_may_tune(void)
+{
+	return capable(CAP_SYS_ADMIN) || pox_caller_is_manager();
+}
+
+bool pox_opener_may_tune(const struct file *file)
+{
+	unsigned int uid = READ_ONCE(pox_manager_uid);
+
+	return file_ns_capable(file, &init_user_ns, CAP_SYS_ADMIN) ||
+	       (uid && from_kuid(&init_user_ns, file->f_cred->uid) == uid);
+}
+
+static bool pox_manager_key_allowed(const char *key)
+{
+	static const char * const allowed[] = {
+		"gaming_mode", "auto_kp", "fast_charge", "charge_watt",
+		"color_mode", "color_reference", "hbm_mode",
+		"touch_game_mode", "touch_sensitivity", "dt2w",
+		"kprofiles_mode", "sched_bore", "dynamic_fsync",
+		"battery_limit", "battery_bypass", "headphone_gain",
+		"mic_gain", "active_mic", "vibrator_strength",
+		"camera_4k60", "camera_log", "torch_brightness",
+		"wakelock_blocker", "overclock",
+	};
+	int i;
+
+	for (i = 0; i < ARRAY_SIZE(allowed); i++)
+		if (!strcmp(key, allowed[i]))
+			return true;
+	return false;
+}
+
+/*
+ * "uid /data/app/.../base.apk" registers the Manager; "0" registers nobody.
+ *
+ * The Manager registers itself, because an unrooted phone has nothing that
+ * could do it on its behalf. An unprivileged caller may only name itself and
+ * its own APK, and being refused changes nothing. Root may name any app.
+ */
+static ssize_t manager_uid_proc_write(struct file *file,
+				      const char __user *ubuf,
+				      size_t count, loff_t *ppos)
+{
+	bool admin = capable(CAP_SYS_ADMIN) &&
+		     file_ns_capable(file, &init_user_ns, CAP_SYS_ADMIN);
+	unsigned int uid, self = from_kuid(&init_user_ns, current_uid());
+	char *buf, *path;
+	int ret = 0;
+
+	if (!admin && (self < 10000 || self > 19999 ||
+		       from_kuid(&init_user_ns, file->f_cred->uid) != self))
+		return -EPERM;
+	if (count > PATH_MAX)
+		return -EINVAL;
+	buf = memdup_user_nul(ubuf, count);
+	if (IS_ERR(buf))
+		return PTR_ERR(buf);
+	path = strim(buf);
+	strsep(&path, " ");
+
+	if (kstrtouint(buf, 10, &uid))
+		ret = -EINVAL;
+	/* Only an ordinary app of the primary user, or nobody. */
+	else if (uid && (uid < 10000 || uid > 19999))
+		ret = -EINVAL;
+	else if (!admin && (uid != self || !path || !pox_apk_is_callers(path)))
+		ret = -EPERM;
+	else if (uid && (!path || !pox_apk_is_manager(path)))
+		ret = -EPERM;
+
+	/* An app root asked for and was refused loses what an earlier one had. */
+	if (!ret)
+		WRITE_ONCE(pox_manager_uid, uid);
+	else if (admin)
+		WRITE_ONCE(pox_manager_uid, 0);
+	kfree(buf);
+	return ret ? ret : count;
+}
+
+static const struct file_operations manager_uid_proc_fops = {
+	.owner = THIS_MODULE,
+	.write = manager_uid_proc_write,
+	.llseek = noop_llseek,
+};
+
+static int pox_monitor_proc_show(struct seq_file *m, void *v)
+{
+	extern int battery_get_bat_temperature(void);
+	extern int battery_get_uisoc(void);
+	extern int battery_get_bat_voltage(void);
+	/* Either big core can be parked; an offline one has no frequency. */
+	unsigned int big = cpu_online(6) ? 6 : 7;
+
+	seq_printf(m, "little_khz=%u\n", cpufreq_quick_get(0));
+	seq_printf(m, "little_max_khz=%u\n", cpufreq_quick_get_max(0));
+	seq_printf(m, "big_khz=%u\n", cpufreq_quick_get(big));
+	seq_printf(m, "big_max_khz=%u\n", cpufreq_quick_get_max(big));
+	seq_printf(m, "battery_temp_c=%d\n", battery_get_bat_temperature());
+	seq_printf(m, "battery_percent=%d\n", battery_get_uisoc());
+	seq_printf(m, "battery_mv=%d\n", battery_get_bat_voltage());
+	return 0;
+}
+
+static int pox_monitor_proc_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, pox_monitor_proc_show, NULL);
+}
+
+static const struct file_operations pox_monitor_proc_fops = {
+	.owner = THIS_MODULE,
+	.open = pox_monitor_proc_open,
+	.read = seq_read,
+	.llseek = seq_lseek,
+	.release = single_release,
+};
+#endif
+
 static void pox_config_apply_line(const char *key, const char *val_str)
 {
 	int val = 0;
@@ -3506,11 +3711,20 @@ static void pox_config_apply_line(const char *key, const char *val_str)
 		return;
 	}
 
+#ifdef CONFIG_POX_OVERCLOCK
+	/* Two numbers, so it is handled before the single-number keys. */
+	if (strcmp(key, "overclock") == 0) {
+		pox_overclock_apply(val_str);
+		return;
+	}
+#endif
+
 	if (kstrtoint(val_str, 10, &val) < 0)
 		return;
 
+	/* A hint, so a choice made early survives the delayed boot profile. */
 	if (strcmp(key, "gaming_mode") == 0)
-		gaming_mode_set(val);
+		pox_gaming_hint(val);
 	else if (strcmp(key, "kprofiles_mode") == 0)
 		kprofiles_mode_set(val);
 	else if (strcmp(key, "auto_kp") == 0) {
@@ -3534,9 +3748,9 @@ static void pox_config_apply_line(const char *key, const char *val_str)
 	else if (strcmp(key, "torch_brightness") == 0)
 		torch_brightness_set(val);
 	else if (strcmp(key, "color_mode") == 0)
-		set_ios_color_mode(val);
-	else if (strcmp(key, "true_tone") == 0)
-		pox_true_tone_set(val);
+		set_color_mode(val);
+	else if (strcmp(key, "color_reference") == 0 || strcmp(key, "true_tone") == 0)
+		pox_color_reference_set(val);
 	else if (strcmp(key, "touch_game_mode") == 0)
 		pox_touch_game_mode_set(val);
 	else if (strcmp(key, "touch_sensitivity") == 0)
@@ -3563,8 +3777,8 @@ static void pox_config_apply_line(const char *key, const char *val_str)
 		pox_vibrator_strength_set(val);
 	else if (strcmp(key, "camera_4k60") == 0)
 		camera_4k60_set(val);
-	else if (strcmp(key, "camera_slog3") == 0 || strcmp(key, "slog3") == 0)
-		camera_slog3_set(val);
+	else if (strcmp(key, "camera_log") == 0 || strcmp(key, "camera_slog3") == 0 || strcmp(key, "slog3") == 0)
+		camera_log_set(val);
 	else if (strcmp(key, "battery_bypass") == 0)
 		pox_battery_bypass_set(val);
 	else if (strcmp(key, "battery_limit") == 0)
@@ -3577,7 +3791,7 @@ static void pox_config_apply_line(const char *key, const char *val_str)
 		pox_usb_cdrom_set(val);
 }
 
-static void pox_config_parse_and_apply(char *buf)
+static void pox_config_parse_and_apply(char *buf, bool limited)
 {
 	char *line, *p;
 
@@ -3600,6 +3814,10 @@ static void pox_config_parse_and_apply(char *buf)
 		if (!*key || !*val_str)
 			continue;
 
+#ifdef CONFIG_POX_MANAGER_ACCESS
+		if (limited && !pox_manager_key_allowed(key))
+			continue;
+#endif
 		pox_config_apply_line(key, val_str);
 	}
 }
@@ -3627,8 +3845,8 @@ static int pox_config_proc_show(struct seq_file *m, void *v)
 	seq_printf(m, "thermal_gradient=%d\n", pox_thermal_gradient_get());
 	seq_printf(m, "hbm_mode=%d\n", hbm_mode_get());
 	seq_printf(m, "torch_brightness=%d\n", torch_brightness_get());
-	seq_printf(m, "color_mode=%d\n", get_ios_color_mode());
-	seq_printf(m, "true_tone=%d\n", pox_true_tone_get());
+	seq_printf(m, "color_mode=%d\n", get_color_mode());
+	seq_printf(m, "color_reference=%d\n", pox_color_reference_get());
 	seq_printf(m, "touch_game_mode=%d\n", pox_touch_game_mode_get());
 	seq_printf(m, "touch_sensitivity=%d\n", pox_touch_sensitivity_get());
 	seq_printf(m, "dt2w=%d\n", pox_dt2w_get());
@@ -3642,12 +3860,18 @@ static int pox_config_proc_show(struct seq_file *m, void *v)
 	seq_printf(m, "active_mic=%d\n", pox_active_mic_get());
 	seq_printf(m, "vibrator_strength=%d\n", pox_vibrator_strength_get());
 	seq_printf(m, "camera_4k60=%d\n", camera_4k60_get());
-	seq_printf(m, "camera_slog3=%d\n", camera_slog3_get());
+	seq_printf(m, "camera_log=%d\n", camera_log_get());
 	seq_printf(m, "battery_bypass=%d\n", pox_battery_bypass_get());
 	seq_printf(m, "battery_limit=%d\n", pox_battery_limit_get());
 	seq_printf(m, "sched_bore=%d\n", sysctl_sched_bore);
 	seq_printf(m, "wakelock_blocker=%d\n", pox_wakelock_blocker_get());
 	seq_printf(m, "usb_cdrom=%d\n", pox_usb_cdrom_get());
+#ifdef CONFIG_POX_OVERCLOCK
+	mutex_lock(&pox_overclock_lock);
+	seq_printf(m, "overclock=%u %u %u\n",
+		   pox_oc_little_khz, pox_oc_big_khz, pox_oc_gpu_khz);
+	mutex_unlock(&pox_overclock_lock);
+#endif
 	return 0;
 }
 
@@ -3655,6 +3879,21 @@ static ssize_t pox_config_proc_write(struct file *file, const char __user *ubuf,
 				     size_t count, loff_t *ppos)
 {
 	char *buf;
+	bool limited = false;
+
+	if (!capable(CAP_SYS_ADMIN)) {
+#ifdef CONFIG_POX_MANAGER_ACCESS
+		if (!pox_caller_is_manager())
+			return -EPERM;
+		limited = true;
+#else
+		return -EPERM;
+#endif
+	}
+#ifdef CONFIG_POX_MANAGER_ACCESS
+	if (!pox_opener_may_tune(file))
+		return -EPERM;
+#endif
 
 	if (count == 0)
 		return 0;
@@ -3671,7 +3910,7 @@ static ssize_t pox_config_proc_write(struct file *file, const char __user *ubuf,
 	}
 	buf[count] = '\0';
 
-	pox_config_parse_and_apply(buf);
+	pox_config_parse_and_apply(buf, limited);
 
 	kfree(buf);
 	return count;
@@ -3707,7 +3946,7 @@ static ssize_t pox_config_sysfs_show(struct kobject *kobj,
 			 "hbm_mode=%d\n"
 			 "torch_brightness=%d\n"
 			 "color_mode=%d\n"
-			 "true_tone=%d\n"
+			 "color_reference=%d\n"
 			 "touch_game_mode=%d\n"
 			 "touch_sensitivity=%d\n"
 			 "dt2w=%d\n"
@@ -3721,7 +3960,7 @@ static ssize_t pox_config_sysfs_show(struct kobject *kobj,
 			 "active_mic=%d\n"
 			 "vibrator_strength=%d\n"
 			 "camera_4k60=%d\n"
-			 "camera_slog3=%d\n"
+			 "camera_log=%d\n"
 			 "battery_bypass=%d\n"
 			 "battery_limit=%d\n"
 			 "sched_bore=%d\n"
@@ -3747,8 +3986,8 @@ static ssize_t pox_config_sysfs_show(struct kobject *kobj,
 			 pox_thermal_gradient_get(),
 			 hbm_mode_get(),
 			 torch_brightness_get(),
-			 get_ios_color_mode(),
-			 pox_true_tone_get(),
+			 get_color_mode(),
+			 pox_color_reference_get(),
 			 pox_touch_game_mode_get(),
 			 pox_touch_sensitivity_get(),
 			 pox_dt2w_get(),
@@ -3762,7 +4001,7 @@ static ssize_t pox_config_sysfs_show(struct kobject *kobj,
 			 pox_active_mic_get(),
 			 pox_vibrator_strength_get(),
 			 camera_4k60_get(),
-			 camera_slog3_get(),
+			 camera_log_get(),
 			 pox_battery_bypass_get(),
 			 pox_battery_limit_get(),
 			 sysctl_sched_bore,
@@ -3785,7 +4024,7 @@ static ssize_t pox_config_sysfs_store(struct kobject *kobj,
 	if (!kbuf)
 		return -ENOMEM;
 
-	pox_config_parse_and_apply(kbuf);
+	pox_config_parse_and_apply(kbuf, false);
 
 	kfree(kbuf);
 	return count;
@@ -3796,7 +4035,7 @@ static struct kobj_attribute pox_config_kobj_attr =
 
 /* ------------------ Init Function ------------------ */
 
-int init_gaming_mode(struct proc_dir_entry *parent)
+int init_pox_control(struct proc_dir_entry *parent)
 {
 	struct proc_dir_entry *entry;
 	int ret;
@@ -3806,9 +4045,20 @@ int init_gaming_mode(struct proc_dir_entry *parent)
 
 	INIT_DELAYED_WORK(&pox_cam_boost_decay_work, pox_cam_boost_decay_func);
 	INIT_DELAYED_WORK(&pox_dynamic_work, pox_dynamic_evaluate);
+#ifdef CONFIG_POX_BOOT_EXTREME
+	/*
+	 * Hold Extreme with auto switching off. Apply it late so the battery
+	 * gauge is ready before the low-charge guard reads it.
+	 */
+	kp_auto_mode = 0;
+	pox_pwr_auto = 0;
+	pox_pwr_hint = GAMING_MODE_EXTREME;
+	schedule_delayed_work(&pox_dynamic_work, msecs_to_jiffies(30000));
+#else
 	pox_pwr_hint = GAMING_MODE_DISABLED;
 	/* Kick autonomous guessing: no ROM write required from here on. */
 	schedule_delayed_work(&pox_dynamic_work, msecs_to_jiffies(8000));
+#endif
 
 	entry = proc_create("gaming_mode", 0644, parent, &gaming_mode_proc_fops);
 	if (!entry) {
@@ -3824,9 +4074,10 @@ int init_gaming_mode(struct proc_dir_entry *parent)
 	if (!entry)
 		pr_warn("Failed to create /proc/perfmgr/color_custom\n");
 
-	entry = proc_create("true_tone", 0644, parent, &true_tone_proc_fops);
+	entry = proc_create("color_reference", 0644, parent, &color_reference_proc_fops);
 	if (!entry)
-		pr_warn("Failed to create /proc/perfmgr/true_tone\n");
+		pr_warn("Failed to create /proc/perfmgr/color_reference\n");
+	proc_create("true_tone", 0644, parent, &color_reference_proc_fops);
 
 	entry = proc_create("camera_profile", 0644, parent, &camera_profile_proc_fops);
 	if (!entry)
@@ -3836,9 +4087,10 @@ int init_gaming_mode(struct proc_dir_entry *parent)
 	if (!entry)
 		pr_warn("Failed to create /proc/perfmgr/camera_4k60\n");
 
-	entry = proc_create("slog3", 0644, parent, &slog3_proc_fops);
+	entry = proc_create("camera_log", 0644, parent, &camera_log_proc_fops);
 	if (!entry)
-		pr_warn("Failed to create /proc/perfmgr/slog3\n");
+		pr_warn("Failed to create /proc/perfmgr/camera_log\n");
+	proc_create("slog3", 0644, parent, &camera_log_proc_fops);
 
 	entry = proc_create("battery_bypass", 0644, parent, &battery_bypass_proc_fops);
 	if (!entry)
@@ -3900,10 +4152,6 @@ int init_gaming_mode(struct proc_dir_entry *parent)
 	if (!entry)
 		pr_warn("Failed to create /proc/perfmgr/active_mic\n");
 
-	entry = proc_create("dynamic_fsync", 0644, parent, &dynamic_fsync_proc_fops);
-	if (!entry)
-		pr_warn("Failed to create /proc/perfmgr/dynamic_fsync\n");
-
 	entry = proc_create("hbm_mode", 0644, parent, &hbm_mode_proc_fops);
 	if (!entry)
 		pr_warn("Failed to create /proc/perfmgr/hbm_mode\n");
@@ -3931,6 +4179,8 @@ int init_gaming_mode(struct proc_dir_entry *parent)
 	entry = proc_create("opp_voltage_guard", 0644, parent, &opp_voltage_guard_proc_fops);
 	if (!entry)
 		pr_warn("Failed to create /proc/perfmgr/opp_voltage_guard\n");
+
+	proc_create("pox_build", 0444, parent, &pox_build_proc_fops);
 
 	entry = proc_create("health_status", 0444, parent, &health_status_proc_fops);
 	if (!entry)
@@ -3960,7 +4210,17 @@ int init_gaming_mode(struct proc_dir_entry *parent)
 	if (!entry)
 		pr_warn("Failed to create /proc/perfmgr/kprofiles_custom\n");
 
+#ifdef CONFIG_POX_MANAGER_ACCESS
+	/* Writes are still checked against the Manager UID. */
+	pox_tune_create(parent);
 	entry = proc_create("pox_config", 0666, parent, &pox_config_proc_fops);
+	if (!proc_create("pox_monitor", 0444, parent, &pox_monitor_proc_fops))
+		pr_warn("Failed to create /proc/perfmgr/pox_monitor\n");
+	if (!proc_create("manager_uid", 0222, parent, &manager_uid_proc_fops))
+		pr_warn("Failed to create /proc/perfmgr/manager_uid\n");
+#else
+	entry = proc_create("pox_config", 0644, parent, &pox_config_proc_fops);
+#endif
 	if (!entry)
 		pr_warn("Failed to create /proc/perfmgr/pox_config\n");
 
@@ -3982,11 +4242,13 @@ int init_gaming_mode(struct proc_dir_entry *parent)
 	else
 		pr_info("/sys/kernel/color_custom created successfully\n");
 
-	ret = sysfs_create_file(kernel_kobj, &true_tone_kobj_attr.attr);
+	ret = sysfs_create_file(kernel_kobj, &color_reference_kobj_attr.attr);
 	if (ret)
-		pr_warn("Failed to create /sys/kernel/true_tone (ret=%d)\n", ret);
+		pr_warn("Failed to create /sys/kernel/color_reference (ret=%d)\n", ret);
 	else
-		pr_info("/sys/kernel/true_tone created successfully\n");
+		pr_info("/sys/kernel/color_reference created successfully\n");
+	if (sysfs_create_file(kernel_kobj, &true_tone_compat_kobj_attr.attr))
+		pr_warn("Failed to create /sys/kernel/true_tone compat node\n");
 
 	ret = sysfs_create_file(kernel_kobj, &hbm_mode_kobj_attr.attr);
 	if (ret)
@@ -4018,11 +4280,13 @@ int init_gaming_mode(struct proc_dir_entry *parent)
 	else
 		pr_info("/sys/kernel/camera_4k60 created successfully\n");
 
-	ret = sysfs_create_file(kernel_kobj, &slog3_kobj_attr.attr);
+	ret = sysfs_create_file(kernel_kobj, &camera_log_kobj_attr.attr);
 	if (ret)
-		pr_warn("Failed to create /sys/kernel/slog3 (ret=%d)\n", ret);
+		pr_warn("Failed to create /sys/kernel/camera_log (ret=%d)\n", ret);
 	else
-		pr_info("/sys/kernel/slog3 created successfully\n");
+		pr_info("/sys/kernel/camera_log created successfully\n");
+	if (sysfs_create_file(kernel_kobj, &slog3_compat_kobj_attr.attr))
+		pr_warn("Failed to create /sys/kernel/slog3 compat node\n");
 
 	ret = sysfs_create_file(kernel_kobj, &health_calibration_kobj_attr.attr);
 	if (ret)
@@ -4103,15 +4367,22 @@ int init_gaming_mode(struct proc_dir_entry *parent)
 		}
 	}
 
-	/* Initialize to True Tone Reference (Calibrated D65) as system default */
-	set_ios_color_mode(COLOR_MODE_REFERENCE);
+	/* Initialize display color profile to Calibrated D65 Reference */
+	set_color_mode(COLOR_MODE_REFERENCE);
 
-	/* Onyx Gaming Edition: Engage Zero Frame-Drop gaming profile by default */
-	gaming_mode_set(GAMING_MODE_ENABLED);
+	ret = cpufreq_register_notifier(&pox_cpufreq_policy_nb,
+					CPUFREQ_POLICY_NOTIFIER);
+	if (ret)
+		pr_warn("Pox CPUFreq notifier registration failed: %d\n", ret);
+#ifdef CONFIG_POX_OVERCLOCK
+	if (!ret) {
+		pox_overclock_apply("0 0 0");
+		ret = sysfs_create_file(kernel_kobj, &pox_overclock_attr.attr);
+		if (ret)
+			pr_warn("Pox overclock sysfs registration failed: %d\n", ret);
+	}
+#endif
 
-	/* Register CPUFreq policy notifier for Big cluster voltage droop limits */
-	cpufreq_register_notifier(&pox_cpufreq_policy_nb, CPUFREQ_POLICY_NOTIFIER);
-
-	pr_info("Gaming Mode & True Tone Display Subsystem initialized successfully (Onyx Active, True Tone D65 Default).\n");
+	pr_info("Pox performance controls initialized\n");
 	return 0;
 }

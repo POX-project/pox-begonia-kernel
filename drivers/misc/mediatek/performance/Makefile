@@ -16,7 +16,8 @@ subdir-ccflags-y += -I$(srctree)/drivers/misc/mediatek/performance/perf_ioctl/ \
 
 
 obj-y += perfmgr_main.o
-obj-y += gaming_mode.o
+obj-y += pox_control.o
+obj-$(CONFIG_POX_MANAGER_ACCESS) += pox_manager.o
 obj-y += base/
 obj-y += boost_ctrl/
 obj-y += tchbst/
