@@ -530,7 +530,7 @@ static int rt9467_register_rt_regmap(struct rt9467_info *info)
 		&rt9467_regmap_fops, &client->dev, client,
 		info->desc->regmap_represent_slave_addr, info);
 	if (!info->regmap_dev) {
-		dev_notice(info->dev, "%s: register regmap dev fail\n",
+		dev_err_ratelimited(info->dev, "%s: register regmap dev fail\n",
 			__func__);
 		return -EIO;
 	}
@@ -556,7 +556,7 @@ static inline int __rt9467_i2c_write_byte(struct rt9467_info *info, u8 cmd,
 	} while (ret < 0 && retry < I2C_ACCESS_MAX_RETRY);
 
 	if (ret < 0)
-		dev_notice(info->dev, "%s: I2CW[0x%02X] = 0x%02X fail\n",
+		dev_err_ratelimited(info->dev, "%s: I2CW[0x%02X] = 0x%02X fail\n",
 			__func__, cmd, data);
 	else
 		dev_dbg(info->dev, "%s: I2CW[0x%02X] = 0x%02X\n", __func__,
@@ -592,7 +592,7 @@ static inline int __rt9467_i2c_read_byte(struct rt9467_info *info, u8 cmd)
 	} while (ret < 0 && retry < I2C_ACCESS_MAX_RETRY);
 
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: I2CR[0x%02X] fail\n", __func__, cmd);
+		dev_err_ratelimited(info->dev, "%s: I2CR[0x%02X] fail\n", __func__, cmd);
 		return ret;
 	}
 
@@ -840,7 +840,7 @@ static int rt9467_get_adc(struct rt9467_info *info,
 	ret = rt9467_i2c_update_bits(info, RT9467_REG_CHG_ADC,
 		adc_sel << RT9467_SHIFT_ADC_IN_SEL, RT9467_MASK_ADC_IN_SEL);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: select ch to %d fail(%d)\n",
+		dev_err_ratelimited(info->dev, "%s: select ch to %d fail(%d)\n",
 			__func__, adc_sel, ret);
 		goto out;
 	}
@@ -850,14 +850,14 @@ static int rt9467_get_adc(struct rt9467_info *info,
 		mutex_lock(&info->aicr_access_lock);
 		ret = rt9467_get_aicr(info->chg_dev, &aicr);
 		if (ret < 0) {
-			dev_notice(info->dev, "%s: get aicr fail\n", __func__);
+			dev_err_ratelimited(info->dev, "%s: get aicr fail\n", __func__);
 			goto out_unlock_all;
 		}
 	} else if (adc_sel == RT9467_ADC_IBAT) {
 		mutex_lock(&info->ichg_access_lock);
 		ret = rt9467_get_ichg(info->chg_dev, &ichg);
 		if (ret < 0) {
-			dev_notice(info->dev, "%s: get ichg fail\n", __func__);
+			dev_err_ratelimited(info->dev, "%s: get ichg fail\n", __func__);
 			goto out_unlock_all;
 		}
 	}
@@ -865,7 +865,7 @@ static int rt9467_get_adc(struct rt9467_info *info,
 	/* Start ADC conversation */
 	ret = rt9467_set_bit(info, RT9467_REG_CHG_ADC, RT9467_MASK_ADC_START);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: start con fail(%d), sel = %d\n",
+		dev_err_ratelimited(info->dev, "%s: start con fail(%d), sel = %d\n",
 			__func__, ret, adc_sel);
 		goto out_unlock_all;
 	}
@@ -878,7 +878,7 @@ static int rt9467_get_adc(struct rt9467_info *info,
 			break;
 	}
 	if (i == max_wait_times) {
-		dev_notice(info->dev, "%s: wait con fail(%d), sel = %d\n",
+		dev_err_ratelimited(info->dev, "%s: wait con fail(%d), sel = %d\n",
 			__func__, ret, adc_sel);
 		ret = -EINVAL;
 		goto out_unlock_all;
@@ -889,7 +889,7 @@ static int rt9467_get_adc(struct rt9467_info *info,
 	/* Read ADC data high/low byte */
 	ret = rt9467_i2c_block_read(info, RT9467_REG_ADC_DATA_H, 6, adc_data);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: read ADC data fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: read ADC data fail\n", __func__);
 		goto out_unlock_all;
 	}
 	dev_dbg(info->dev,
@@ -978,7 +978,7 @@ static int rt9467_enable_chgdet_flow(struct rt9467_info *info, bool en)
 			msleep(100);
 		}
 		if (i == max_wait_cnt)
-			dev_notice(info->dev, "%s: CDP timeout\n", __func__);
+			dev_warn_ratelimited(info->dev, "%s: CDP timeout\n", __func__);
 		else
 			dev_info(info->dev, "%s: CDP free\n", __func__);
 	}
@@ -1001,7 +1001,7 @@ static int rt9467_inform_psy_changed(struct rt9467_info *info)
 	/* Get chg type det power supply */
 	info->psy = power_supply_get_by_name("charger");
 	if (!info->psy) {
-		dev_notice(info->dev, "%s: get power supply fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: get power supply fail\n", __func__);
 		return -EINVAL;
 	}
 
@@ -1010,14 +1010,14 @@ static int rt9467_inform_psy_changed(struct rt9467_info *info)
 	ret = power_supply_set_property(info->psy, POWER_SUPPLY_PROP_ONLINE,
 		&propval);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: psy online fail(%d)\n", __func__,
+		dev_err_ratelimited(info->dev, "%s: psy online fail(%d)\n", __func__,
 			ret);
 
 	propval.intval = info->chg_type;
 	ret = power_supply_set_property(info->psy,
 		POWER_SUPPLY_PROP_CHARGE_TYPE, &propval);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: psy type fail(%d)\n", __func__, ret);
+		dev_err_ratelimited(info->dev, "%s: psy type fail(%d)\n", __func__, ret);
 
 	return ret;
 }
@@ -1038,7 +1038,7 @@ static inline int rt9467_toggle_chgdet_flow(struct rt9467_info *info)
 	ret = i2c_smbus_read_i2c_block_data(info->client, RT9467_REG_CHG_DPDM1,
 		1, &data);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: read usbd fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: read usbd fail\n", __func__);
 		goto out;
 	}
 
@@ -1047,7 +1047,7 @@ static inline int rt9467_toggle_chgdet_flow(struct rt9467_info *info)
 	ret = i2c_smbus_write_i2c_block_data(info->client, RT9467_REG_CHG_DPDM1,
 		1, &data);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: usbd off fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: usbd off fail\n", __func__);
 		goto out;
 	}
 
@@ -1058,7 +1058,7 @@ static inline int rt9467_toggle_chgdet_flow(struct rt9467_info *info)
 	ret = i2c_smbus_write_i2c_block_data(info->client, RT9467_REG_CHG_DPDM1,
 		1, &data);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: usbd on fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: usbd on fail\n", __func__);
 out:
 
 	return ret;
@@ -1084,7 +1084,7 @@ static int rt9467_bc12_sdp_workaround(struct rt9467_info *info)
 
 	goto out;
 err:
-	dev_notice(info->dev, "%s: fail\n", __func__);
+	dev_err_ratelimited(info->dev, "%s: fail\n", __func__);
 out:
 	mutex_unlock(&info->i2c_access_lock);
 	return ret;
@@ -1111,7 +1111,7 @@ static int __rt9467_chgdet_handler(struct rt9467_info *info)
 	ret = rt9467_i2c_test_bit(info, RT9467_REG_CHG_STATC,
 		RT9467_SHIFT_PWR_RDY, &pwr_rdy);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: read pwr rdy state fail\n",
+		dev_err_ratelimited(info->dev, "%s: read pwr rdy state fail\n",
 			__func__);
 		return ret;
 	}
@@ -1137,7 +1137,7 @@ static int __rt9467_chgdet_handler(struct rt9467_info *info)
 	/* plug in */
 	ret = rt9467_i2c_read_byte(info, RT9467_REG_CHG_DPDM2);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: read type fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: read type fail\n", __func__);
 		return ret;
 	}
 	usb_status = (ret & RT9467_MASK_USB_STATUS) >> RT9467_SHIFT_USB_STATUS;
@@ -1181,7 +1181,7 @@ out:
 	/* turn off USB charger detection */
 	ret = __rt9467_enable_chgdet_flow(info, false);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: disable chrdet fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: disable chrdet fail\n", __func__);
 
 	if (inform_psy)
 		rt9467_inform_psy_changed(info);
@@ -1238,7 +1238,7 @@ static int __rt9467_run_aicl(struct rt9467_info *info)
 	ret = rt9467_i2c_test_bit(info, RT9467_REG_CHG_STATC,
 		RT9467_SHIFT_CHG_MIVR, &mivr_act);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: read mivr stat fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: read mivr stat fail\n", __func__);
 		goto out;
 	}
 
@@ -1254,7 +1254,7 @@ static int __rt9467_run_aicl(struct rt9467_info *info)
 	/* Check if there's a suitable AICL_VTH */
 	aicl_vth = mivr + 200000;
 	if (aicl_vth > RT9467_AICL_VTH_MAX) {
-		dev_notice(info->dev, "%s: no suitable vth, vth = %d\n",
+		dev_warn_ratelimited(info->dev, "%s: no suitable vth, vth = %d\n",
 			__func__, aicl_vth);
 		ret = -EINVAL;
 		goto out;
@@ -1281,7 +1281,7 @@ static int __rt9467_run_aicl(struct rt9467_info *info)
 		RT9467_MASK_CHG_AICLMEASI,
 		msecs_to_jiffies(3500));
 	if (ret <= 0) {
-		dev_notice(info->dev, "%s: wait AICL time out\n", __func__);
+		dev_warn_ratelimited(info->dev, "%s: wait AICL time out\n", __func__);
 		ret = -EIO;
 		goto unlock_out;
 	}
@@ -1319,7 +1319,7 @@ static void rt9467_chgdet_work_handler(struct work_struct *work)
 	/* Enable USB charger type detection */
 	ret = rt9467_enable_chgdet_flow(info, true);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: enable usb chrdet fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: enable usb chrdet fail\n", __func__);
 
 }
 #endif /* CONFIG_TCPC_CLASS */
@@ -1335,7 +1335,7 @@ static int rt9467_toggle_cfo(struct rt9467_info *info)
 	mutex_lock(&info->i2c_access_lock);
 	ret = rt9467_device_read(info->client, RT9467_REG_CHG_CTRL2, 1, &data);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s read cfo fail(%d)\n", __func__, ret);
+		dev_err_ratelimited(info->dev, "%s read cfo fail(%d)\n", __func__, ret);
 		goto out;
 	}
 
@@ -1343,7 +1343,7 @@ static int rt9467_toggle_cfo(struct rt9467_info *info)
 	data &= ~RT9467_MASK_CFO_EN;
 	ret = rt9467_device_write(info->client, RT9467_REG_CHG_CTRL2, 1, &data);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s cfo off fail(%d)\n", __func__, ret);
+		dev_err_ratelimited(info->dev, "%s cfo off fail(%d)\n", __func__, ret);
 		goto out;
 	}
 
@@ -1351,7 +1351,7 @@ static int rt9467_toggle_cfo(struct rt9467_info *info)
 	data |= RT9467_MASK_CFO_EN;
 	ret = rt9467_device_write(info->client, RT9467_REG_CHG_CTRL2, 1, &data);
 	if (ret < 0)
-		dev_notice(info->dev, "%s cfo on fail(%d)\n", __func__, ret);
+		dev_err_ratelimited(info->dev, "%s cfo on fail(%d)\n", __func__, ret);
 
 out:
 	mutex_unlock(&info->i2c_access_lock);
@@ -1366,13 +1366,13 @@ static int rt9467_pwr_rdy_irq_handler(struct rt9467_info *info)
 	bool pwr_rdy = false;
 #endif /* CONFIG_TCPC_CLASS */
 
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_info(info->dev, "%s\n", __func__);
 
 #ifndef CONFIG_TCPC_CLASS
 	ret = rt9467_i2c_test_bit(info, RT9467_REG_CHG_STATC,
 		RT9467_SHIFT_PWR_RDY, &pwr_rdy);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: read pwr rdy fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: read pwr rdy fail\n", __func__);
 		goto out;
 	}
 
@@ -1383,7 +1383,7 @@ static int rt9467_pwr_rdy_irq_handler(struct rt9467_info *info)
 
 	ret = rt9467_enable_chgdet_flow(info, true);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: en chgdet fail(%d)\n", __func__,
+		dev_err_ratelimited(info->dev, "%s: en chgdet fail(%d)\n", __func__,
 			ret);
 
 out:
@@ -1398,13 +1398,13 @@ static int rt9467_chg_mivr_irq_handler(struct rt9467_info *info)
 	bool mivr_act = false;
 	int adc_ibus = 0;
 
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_info(info->dev, "%s\n", __func__);
 
 	/* Check whether MIVR loop is active */
 	ret = rt9467_i2c_test_bit(info, RT9467_REG_CHG_STATC,
 		RT9467_SHIFT_CHG_MIVR, &mivr_act);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: read mivr stat fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: read mivr stat fail\n", __func__);
 		goto out;
 	}
 
@@ -1417,7 +1417,7 @@ static int rt9467_chg_mivr_irq_handler(struct rt9467_info *info)
 		/* Check IBUS ADC */
 		ret = rt9467_get_adc(info, RT9467_ADC_IBUS, &adc_ibus);
 		if (ret < 0) {
-			dev_notice(info->dev, "%s: get ibus fail\n", __func__);
+			dev_err_ratelimited(info->dev, "%s: get ibus fail\n", __func__);
 			return ret;
 		}
 		if (adc_ibus < 100000) { /* 100mA */
@@ -1431,31 +1431,35 @@ out:
 
 static int rt9467_chg_aicr_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_info(info->dev, "%s\n", __func__);
 	return 0;
 }
 
 static int rt9467_chg_treg_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_warn_ratelimited(info->dev, "%s: thermal regulation active\n",
+		__func__);
 	return 0;
 }
 
 static int rt9467_chg_vsysuv_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_warn_ratelimited(info->dev, "%s: VSYS undervoltage event\n",
+		__func__);
 	return 0;
 }
 
 static int rt9467_chg_vsysov_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_warn_ratelimited(info->dev, "%s: VSYS overvoltage event\n",
+		__func__);
 	return 0;
 }
 
 static int rt9467_chg_vbatov_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_warn_ratelimited(info->dev, "%s: battery overvoltage event\n",
+		__func__);
 	return 0;
 }
 
@@ -1465,14 +1469,19 @@ static int rt9467_chg_vbusov_irq_handler(struct rt9467_info *info)
 	bool vbusov = false;
 	struct chgdev_notify *noti = &(info->chg_dev->noti);
 
-	dev_notice(info->dev, "%s\n", __func__);
 	ret = rt9467_i2c_test_bit(info, RT9467_REG_CHG_FAULT,
 		RT9467_SHIFT_VBUSOV, &vbusov);
-	if (ret < 0)
+	if (ret < 0) {
+		dev_err_ratelimited(info->dev,
+			"%s: failed to read VBUS OVP status: %d\n",
+			__func__, ret);
 		return ret;
+	}
 
 	noti->vbusov_stat = vbusov;
-	dev_info(info->dev, "%s: vbusov = %d\n", __func__, vbusov);
+	if (vbusov)
+		dev_warn_ratelimited(info->dev,
+			"%s: VBUS overvoltage protection active\n", __func__);
 	charger_dev_notify(info->chg_dev, CHARGER_DEV_NOTIFY_VBUS_OVP);
 
 	return 0;
@@ -1480,80 +1489,87 @@ static int rt9467_chg_vbusov_irq_handler(struct rt9467_info *info)
 
 static int rt9467_ts_bat_cold_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_warn_ratelimited(info->dev, "%s: battery cold threshold event\n",
+		__func__);
 	return 0;
 }
 
 static int rt9467_ts_bat_cool_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_warn_ratelimited(info->dev, "%s: battery cool threshold event\n",
+		__func__);
 	return 0;
 }
 
 static int rt9467_ts_bat_warm_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_warn_ratelimited(info->dev, "%s: battery warm threshold event\n",
+		__func__);
 	return 0;
 }
 
 static int rt9467_ts_bat_hot_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_warn_ratelimited(info->dev, "%s: battery hot threshold event\n",
+		__func__);
 	return 0;
 }
 
 static int rt9467_ts_statci_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_info(info->dev, "%s\n", __func__);
 	return 0;
 }
 
 static int rt9467_chg_faulti_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_err_ratelimited(info->dev, "%s: charger fault event\n", __func__);
 	return 0;
 }
 
 static int rt9467_chg_statci_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_info(info->dev, "%s\n", __func__);
 	return 0;
 }
 
 static int rt9467_chg_tmri_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_warn_ratelimited(info->dev, "%s: charging safety timer expired\n",
+		__func__);
 	charger_dev_notify(info->chg_dev, CHARGER_DEV_NOTIFY_SAFETY_TIMEOUT);
 	return 0;
 }
 
 static int rt9467_chg_batabsi_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_warn_ratelimited(info->dev, "%s: battery absent event\n", __func__);
 	return 0;
 }
 
 static int rt9467_chg_adpbadi_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_warn_ratelimited(info->dev, "%s: bad adapter event\n", __func__);
 	return 0;
 }
 
 static int rt9467_chg_rvpi_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_warn_ratelimited(info->dev, "%s: reverse-voltage protection event\n",
+		__func__);
 	return 0;
 }
 
 static int rt9467_chg_otpi_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_warn_ratelimited(info->dev, "%s: charger overtemperature event\n",
+		__func__);
 	return 0;
 }
 
 static int rt9467_chg_aiclmeasi_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_info(info->dev, "%s\n", __func__);
 	rt9467_irq_set_flag(info, &info->irq_flag[RT9467_IRQIDX_CHG_IRQ2],
 		RT9467_MASK_CHG_AICLMEASI);
 	wake_up_interruptible(&info->wait_queue);
@@ -1562,13 +1578,13 @@ static int rt9467_chg_aiclmeasi_irq_handler(struct rt9467_info *info)
 
 static int rt9467_chg_ichgmeasi_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_info(info->dev, "%s\n", __func__);
 	return 0;
 }
 
 static int rt9467_chgdet_donei_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_info(info->dev, "%s\n", __func__);
 	return 0;
 }
 
@@ -1576,78 +1592,79 @@ static int rt9467_wdtmri_irq_handler(struct rt9467_info *info)
 {
 	int ret = 0;
 
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_warn_ratelimited(info->dev, "%s: charger watchdog event\n",
+		__func__);
 	ret = rt9467_kick_wdt(info->chg_dev);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: kick wdt fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: kick wdt fail\n", __func__);
 
 	return ret;
 }
 
 static int rt9467_ssfinishi_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_info(info->dev, "%s\n", __func__);
 	return 0;
 }
 
 static int rt9467_chg_rechgi_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_info(info->dev, "%s\n", __func__);
 	charger_dev_notify(info->chg_dev, CHARGER_DEV_NOTIFY_RECHG);
 	return 0;
 }
 
 static int rt9467_chg_termi_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_info(info->dev, "%s\n", __func__);
 	return 0;
 }
 
 static int rt9467_chg_ieoci_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_info(info->dev, "%s\n", __func__);
 	charger_dev_notify(info->chg_dev, CHARGER_DEV_NOTIFY_EOC);
 	return 0;
 }
 
 static int rt9467_adc_donei_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_info(info->dev, "%s\n", __func__);
 	return 0;
 }
 
 static int rt9467_pumpx_donei_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_info(info->dev, "%s\n", __func__);
 	return 0;
 }
 
 static int rt9467_bst_batuvi_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_info(info->dev, "%s\n", __func__);
 	return 0;
 }
 
 static int rt9467_bst_midovi_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_info(info->dev, "%s\n", __func__);
 	return 0;
 }
 
 static int rt9467_bst_olpi_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_info(info->dev, "%s\n", __func__);
 	return 0;
 }
 
 static int rt9467_attachi_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_info(info->dev, "%s\n", __func__);
 
 	/* check bc12_en state */
 	mutex_lock(&info->bc12_access_lock);
 	if (!info->bc12_en) {
-		dev_notice(info->dev, "%s: bc12 disabled, ignore irq\n",
+		dev_info(info->dev, "%s: bc12 disabled, ignore irq\n",
 			__func__);
 		mutex_unlock(&info->bc12_access_lock);
 		return 0;
@@ -1660,7 +1677,7 @@ static int rt9467_detachi_irq_handler(struct rt9467_info *info)
 {
 	int ret = 0;
 
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_info(info->dev, "%s\n", __func__);
 #ifndef CONFIG_TCPC_CLASS
 	ret = rt9467_chgdet_handler(info);
 #endif /* CONFIG_TCPC_CLASS */
@@ -1669,13 +1686,13 @@ static int rt9467_detachi_irq_handler(struct rt9467_info *info)
 
 static int rt9467_chgdeti_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_info(info->dev, "%s\n", __func__);
 	return 0;
 }
 
 static int rt9467_dcdti_irq_handler(struct rt9467_info *info)
 {
-	dev_notice(info->dev, "%s\n", __func__);
+	dev_info(info->dev, "%s\n", __func__);
 	return 0;
 }
 
@@ -1758,7 +1775,7 @@ static int __rt9467_irq_handler(struct rt9467_info *info)
 	/* Read DPDM status before reading evts */
 	ret = rt9467_i2c_read_byte(info, RT9467_REG_CHG_DPDM2);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: read type fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: read type fail\n", __func__);
 		goto err_read_irq;
 	}
 	usb_status_old = (ret & RT9467_MASK_USB_STATUS) >>
@@ -1767,21 +1784,21 @@ static int __rt9467_irq_handler(struct rt9467_info *info)
 	/* Read event and skip CHG_IRQ3 */
 	ret = rt9467_i2c_block_read(info, RT9467_REG_CHG_IRQ1, 2, &evt[3]);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: read evt1 fail(%d)\n", __func__,
+		dev_err_ratelimited(info->dev, "%s: read evt1 fail(%d)\n", __func__,
 			ret);
 		goto err_read_irq;
 	}
 
 	ret = rt9467_i2c_block_read(info, RT9467_REG_DPDM_IRQ, 1, &evt[6]);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: read evt2 fail(%d)\n", __func__,
+		dev_err_ratelimited(info->dev, "%s: read evt2 fail(%d)\n", __func__,
 			ret);
 		goto err_read_irq;
 	}
 
 	ret = rt9467_i2c_block_read(info, RT9467_REG_CHG_STATC, 3, evt);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: read stat fail(%d)\n", __func__,
+		dev_err_ratelimited(info->dev, "%s: read stat fail(%d)\n", __func__,
 			ret);
 		goto err_read_irq;
 	}
@@ -1789,7 +1806,7 @@ static int __rt9467_irq_handler(struct rt9467_info *info)
 	/* Read DPDM status after reading evts */
 	ret = rt9467_i2c_read_byte(info, RT9467_REG_CHG_DPDM2);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: read type fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: read type fail\n", __func__);
 		goto err_read_irq;
 	}
 	usb_status_new = (ret & RT9467_MASK_USB_STATUS) >>
@@ -1799,7 +1816,7 @@ static int __rt9467_irq_handler(struct rt9467_info *info)
 	ret = rt9467_i2c_block_read(info, RT9467_REG_CHG_STATC_CTRL,
 		ARRAY_SIZE(mask), mask);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: read mask fail(%d)\n", __func__,
+		dev_err_ratelimited(info->dev, "%s: read mask fail(%d)\n", __func__,
 			ret);
 		goto err_read_irq;
 	}
@@ -1846,7 +1863,7 @@ static irqreturn_t rt9467_irq_handler(int irq, void *data)
 	ret = __rt9467_irq_handler(info);
 	ret = rt9467_enable_irqrez(info, true);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: en irqrez fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: en irqrez fail\n", __func__);
 
 	return IRQ_HANDLED;
 }
@@ -1867,13 +1884,13 @@ static int rt9467_irq_register(struct rt9467_info *info)
 	snprintf(name,  len + 10, "%s_irq_gpio", info->desc->chg_dev_name);
 	ret = devm_gpio_request_one(info->dev, info->intr_gpio, GPIOF_IN, name);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: gpio request fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: gpio request fail\n", __func__);
 		return ret;
 	}
 
 	ret = gpio_to_irq(info->intr_gpio);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: irq mapping fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: irq mapping fail\n", __func__);
 		return ret;
 	}
 	info->irq = ret;
@@ -1886,7 +1903,7 @@ static int rt9467_irq_register(struct rt9467_info *info)
 		rt9467_irq_handler, IRQF_TRIGGER_FALLING | IRQF_ONESHOT, name,
 		info);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: request thread irq fail\n",
+		dev_err_ratelimited(info->dev, "%s: request thread irq fail\n",
 			__func__);
 		return ret;
 	}
@@ -1921,7 +1938,7 @@ static bool rt9467_is_hw_exist(struct rt9467_info *info)
 	vendor_id = ret & 0xF0;
 	chip_rev = ret & 0x0F;
 	if (vendor_id != RT9467_VENDOR_ID) {
-		dev_notice(info->dev, "%s: vendor id is incorrect (0x%02X)\n",
+		dev_err_ratelimited(info->dev, "%s: vendor id is incorrect (0x%02X)\n",
 			__func__, vendor_id);
 		return false;
 	}
@@ -1986,7 +2003,7 @@ static int rt9467_enable_hidden_mode(struct rt9467_info *info, bool en)
 	goto out;
 
 err:
-	dev_notice(info->dev, "%s: en = %d fail(%d)\n", __func__, en, ret);
+	dev_err_ratelimited(info->dev, "%s: en = %d fail(%d)\n", __func__, en, ret);
 out:
 	mutex_unlock(&info->hidden_mode_lock);
 	return ret;
@@ -2071,7 +2088,7 @@ static int rt9467_reset_chip(struct rt9467_info *info)
 	/* disable hz before reset chip */
 	ret = rt9467_enable_hz(info, false);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: disable hz fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: disable hz fail\n", __func__);
 		return ret;
 	}
 
@@ -2333,7 +2350,7 @@ static int rt9467_enable_pump_express(struct rt9467_info *info, bool en)
 
 	ret = rt9467_clr_bit(info, RT9467_REG_CHG_HIDDEN_CTRL9, 0x80);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: disable skip mode fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: disable skip mode fail\n", __func__);
 
 	ret = (en ? rt9467_set_bit : rt9467_clr_bit)
 		(info, RT9467_REG_CHG_CTRL17, RT9467_MASK_PUMPX_EN);
@@ -2348,7 +2365,7 @@ static int rt9467_enable_pump_express(struct rt9467_info *info, bool en)
 			break;
 	}
 	if (i == max_wait_times) {
-		dev_notice(info->dev, "%s: pumpx done fail(%d)\n", __func__,
+		dev_err_ratelimited(info->dev, "%s: pumpx done fail(%d)\n", __func__,
 			ret);
 		ret = -EIO;
 	} else
@@ -2373,7 +2390,7 @@ static inline int rt9467_get_irq_number(struct rt9467_info *info,
 	int i = 0;
 
 	if (!name) {
-		dev_notice(info->dev, "%s: null name\n", __func__);
+		dev_err(info->dev, "%s: null name\n", __func__);
 		return -EINVAL;
 	}
 
@@ -2396,7 +2413,7 @@ static int rt9467_parse_dt(struct rt9467_info *info, struct device *dev)
 	dev_info(info->dev, "%s\n", __func__);
 
 	if (!np) {
-		dev_notice(info->dev, "%s: no device node\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: no device node\n", __func__);
 		return -EINVAL;
 	}
 
@@ -2409,7 +2426,7 @@ static int rt9467_parse_dt(struct rt9467_info *info, struct device *dev)
 
 	if (of_property_read_string(np, "charger_name",
 		&desc->chg_dev_name) < 0)
-		dev_notice(info->dev, "%s: no charger name\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: no charger name\n", __func__);
 
 #if (!defined(CONFIG_MTK_GPIO) || defined(CONFIG_MTK_GPIOLIB_STAND))
 	ret = of_get_named_gpio(np, "rt,intr_gpio", 0);
@@ -2442,7 +2459,7 @@ static int rt9467_parse_dt(struct rt9467_info *info, struct device *dev)
 		ret = devm_gpio_request_one(info->dev, info->ceb_gpio,
 			GPIOF_DIR_OUT, "rt9467_sec_ceb_gpio");
 		if (ret < 0) {
-			dev_notice(info->dev, "%s: ceb gpio request fail\n",
+			dev_err_ratelimited(info->dev, "%s: ceb gpio request fail\n",
 				__func__);
 			return ret;
 		}
@@ -2450,36 +2467,36 @@ static int rt9467_parse_dt(struct rt9467_info *info, struct device *dev)
 
 	if (of_property_read_u32(np, "regmap_represent_slave_addr",
 		&desc->regmap_represent_slave_addr) < 0)
-		dev_notice(info->dev, "%s: no regmap slave addr\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: no regmap slave addr\n", __func__);
 
 	if (of_property_read_string(np, "regmap_name",
 		&(desc->regmap_name)) < 0)
-		dev_notice(info->dev, "%s: no regmap name\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: no regmap name\n", __func__);
 
 	if (of_property_read_u32(np, "ichg", &desc->ichg) < 0)
-		dev_notice(info->dev, "%s: no ichg\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: no ichg\n", __func__);
 
 	if (of_property_read_u32(np, "aicr", &desc->aicr) < 0)
-		dev_notice(info->dev, "%s: no aicr\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: no aicr\n", __func__);
 
 	if (of_property_read_u32(np, "mivr", &desc->mivr) < 0)
-		dev_notice(info->dev, "%s: no mivr\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: no mivr\n", __func__);
 
 	if (of_property_read_u32(np, "cv", &desc->cv) < 0)
-		dev_notice(info->dev, "%s: no cv\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: no cv\n", __func__);
 
 	if (of_property_read_u32(np, "ieoc", &desc->ieoc) < 0)
-		dev_notice(info->dev, "%s: no ieoc\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: no ieoc\n", __func__);
 
 	if (of_property_read_u32(np, "safety_timer", &desc->safety_timer) < 0)
-		dev_notice(info->dev, "%s: no safety timer\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: no safety timer\n", __func__);
 
 	if (of_property_read_u32(np, "ircmp_resistor",
 		&desc->ircmp_resistor) < 0)
-		dev_notice(info->dev, "%s: no ircmp resistor\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: no ircmp resistor\n", __func__);
 
 	if (of_property_read_u32(np, "ircmp_vclamp", &desc->ircmp_vclamp) < 0)
-		dev_notice(info->dev, "%s: no ircmp vclamp\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: no ircmp vclamp\n", __func__);
 
 	desc->en_te = of_property_read_bool(np, "en_te");
 	desc->en_wdt = of_property_read_bool(np, "en_wdt");
@@ -2520,7 +2537,7 @@ static int rt9467_enable_charging(struct charger_device *chg_dev, bool en)
 	if (strcmp(info->desc->chg_dev_name, "secondary_chg") == 0) {
 		ret = rt9467_enable_hz(info, !en);
 		if (ret < 0) {
-			dev_notice(info->dev, "%s: set hz of sec chg fail\n",
+			dev_err_ratelimited(info->dev, "%s: set hz of sec chg fail\n",
 				__func__);
 			return ret;
 		}
@@ -2572,7 +2589,7 @@ static int rt9467_enable_otg(struct charger_device *chg_dev, bool en)
 	/* Set OTG_OC to 500mA */
 	ret = rt9467_set_boost_current_limit(chg_dev, 500000);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: set current limit fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: set current limit fail\n", __func__);
 		return ret;
 	}
 
@@ -2585,8 +2602,7 @@ static int rt9467_enable_otg(struct charger_device *chg_dev, bool en)
 	ret = rt9467_i2c_write_byte(info, RT9467_REG_CHG_HIDDEN_CTRL4,
 		lg_slew_rate);
 	if (ret < 0) {
-		dev_notice(info->dev,
-			"%s: set Low side mos Gate drive speed fail(%d)\n",
+		dev_err_ratelimited(info->dev, "%s: set Low side mos Gate drive speed fail(%d)\n",
 			__func__, ret);
 		goto out;
 	}
@@ -2595,7 +2611,7 @@ static int rt9467_enable_otg(struct charger_device *chg_dev, bool en)
 	if (en && info->desc->en_wdt) {
 		ret = rt9467_enable_wdt(info, true);
 		if (ret < 0) {
-			dev_notice(info->dev, "%s: en wdt fail\n", __func__);
+			dev_err_ratelimited(info->dev, "%s: en wdt fail\n", __func__);
 			goto err_en_otg;
 		}
 	}
@@ -2610,7 +2626,7 @@ static int rt9467_enable_otg(struct charger_device *chg_dev, bool en)
 		ret = rt9467_i2c_test_bit(info, RT9467_REG_CHG_CTRL1,
 			RT9467_SHIFT_OPA_MODE, &en_otg);
 		if (ret < 0 || !en_otg) {
-			dev_notice(info->dev, "%s: otg fail(%d)\n", __func__,
+			dev_err_ratelimited(info->dev, "%s: otg fail(%d)\n", __func__,
 				ret);
 			goto err_en_otg;
 		}
@@ -2623,14 +2639,14 @@ static int rt9467_enable_otg(struct charger_device *chg_dev, bool en)
 	ret = rt9467_i2c_write_byte(info, RT9467_REG_CHG_HIDDEN_CTRL6,
 		hidden_val);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: workaroud fail(%d)\n", __func__,
+		dev_err_ratelimited(info->dev, "%s: workaroud fail(%d)\n", __func__,
 			ret);
 
 	/* Disable WDT */
 	if (!en) {
 		ret = rt9467_enable_wdt(info, false);
 		if (ret < 0)
-			dev_notice(info->dev, "%s: disable wdt fail\n",
+			dev_err_ratelimited(info->dev, "%s: disable wdt fail\n",
 				__func__);
 	}
 	goto out;
@@ -2639,13 +2655,12 @@ err_en_otg:
 	/* Disable WDT */
 	ret = rt9467_enable_wdt(info, false);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: disable wdt fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: disable wdt fail\n", __func__);
 
 	/* Recover Low side mos Gate slew rate */
 	ret = rt9467_i2c_write_byte(info, RT9467_REG_CHG_HIDDEN_CTRL4, 0x73);
 	if (ret < 0)
-		dev_notice(info->dev,
-			"%s: recover Low side mos Gate drive speed fail(%d)\n",
+		dev_err_ratelimited(info->dev, "%s: recover Low side mos Gate drive speed fail(%d)\n",
 			__func__, ret);
 	ret = -EIO;
 out:
@@ -2670,7 +2685,7 @@ static int rt9467_enable_discharge(struct charger_device *chg_dev, bool en)
 	ret = (en ? rt9467_set_bit : rt9467_clr_bit)(info,
 		RT9467_REG_CHG_HIDDEN_CTRL2, 0x04);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: en = %d, fail\n", __func__, en);
+		dev_err_ratelimited(info->dev, "%s: en = %d, fail\n", __func__, en);
 		return ret;
 	}
 
@@ -2685,7 +2700,7 @@ static int rt9467_enable_discharge(struct charger_device *chg_dev, bool en)
 				0x04);
 		}
 		if (i == check_dischg_max)
-			dev_notice(info->dev, "%s: disable dischg fail(%d)\n",
+			dev_err_ratelimited(info->dev, "%s: disable dischg fail(%d)\n",
 				__func__, ret);
 	}
 
@@ -2727,7 +2742,7 @@ static int rt9467_enable_chg_type_det(struct charger_device *chg_dev, bool en)
 	/* plug in, make usb switch to RT9467 */
 	ret = rt9467_enable_chgdet_flow(info, true);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: en chgdet fail(%d)\n", __func__,
+		dev_err_ratelimited(info->dev, "%s: en chgdet fail(%d)\n", __func__,
 			ret);
 #endif /* CONFIG_TCPC_CLASS */
 
@@ -2797,7 +2812,7 @@ static int rt9467_set_mivr(struct charger_device *chg_dev, u32 mivr)
 
 	ret = rt9467_is_power_path_enable(chg_dev, &en);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: get power path en fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: get power path en fail\n", __func__);
 		return ret;
 	}
 
@@ -2857,7 +2872,7 @@ static int rt9467_set_pep20_reset(struct charger_device *chg_dev)
 	rt9467_enable_hidden_mode(info, true);
 	ret = rt9467_clr_bit(info, RT9467_REG_CHG_HIDDEN_CTRL9, 0x80);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: disable skip mode fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: disable skip mode fail\n", __func__);
 
 	ret = rt9467_set_aicr(chg_dev, 100000);
 	if (ret < 0)
@@ -2994,8 +3009,7 @@ static int rt9467_get_tchg(struct charger_device *chg_dev, int *tchg_min,
 
 	/* Check unusual temperature */
 	while (adc_temp >= 120 && retry_cnt > 0) {
-		dev_notice(info->dev,
-			   "%s: [WARNING] t = %d\n", __func__, adc_temp);
+		dev_warn_ratelimited(info->dev, "%s: [WARNING] t = %d\n", __func__, adc_temp);
 		rt9467_get_adc(info, RT9467_ADC_VBAT, &adc_temp);
 		ret = rt9467_get_adc(info, RT9467_ADC_TEMP_JC, &adc_temp);
 		retry_cnt--;
@@ -3145,7 +3159,7 @@ static int __rt9467_enable_auto_sensing(struct rt9467_info *info, bool en)
 	ret = rt9467_device_read(info->client, RT9467_REG_CHG_HIDDEN_CTRL15, 1,
 		&auto_sense);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: read auto sense fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: read auto sense fail\n", __func__);
 		goto out;
 	}
 
@@ -3156,7 +3170,7 @@ static int __rt9467_enable_auto_sensing(struct rt9467_info *info, bool en)
 	ret = rt9467_device_write(info->client, RT9467_REG_CHG_HIDDEN_CTRL15, 1,
 		&auto_sense);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: en = %d fail\n", __func__, en);
+		dev_err_ratelimited(info->dev, "%s: en = %d fail\n", __func__, en);
 
 out:
 	return rt9467_device_write(info->client, 0x70, 1, &data);
@@ -3196,24 +3210,24 @@ static int rt9467_sw_reset(struct rt9467_info *info)
 	ret = rt9467_device_write(info->client, RT9467_REG_CHG_STATC_CTRL,
 		ARRAY_SIZE(rt9467_irq_maskall), rt9467_irq_maskall);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: mask all irq fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: mask all irq fail\n", __func__);
 
 	/* Read all irq */
 	ret = rt9467_device_read(info->client, RT9467_REG_CHG_STATC, 5, evt);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: read evt1 fail(%d)\n", __func__,
+		dev_err_ratelimited(info->dev, "%s: read evt1 fail(%d)\n", __func__,
 			ret);
 
 	ret = rt9467_device_read(info->client, RT9467_REG_DPDM_IRQ, 1, &evt[6]);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: read evt2 fail(%d)\n", __func__,
+		dev_err_ratelimited(info->dev, "%s: read evt2 fail(%d)\n", __func__,
 			ret);
 
 	/* Reset necessary registers */
 	ret = rt9467_device_write(info->client, RT9467_REG_CHG_CTRL1,
 		ARRAY_SIZE(reg_data), reg_data);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: reset registers fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: reset registers fail\n", __func__);
 	mutex_unlock(&info->i2c_access_lock);
 
 	return ret;
@@ -3230,14 +3244,14 @@ static int rt9467_init_setting(struct rt9467_info *info)
 	/* disable USB charger type detection before reset IRQ */
 	ret = rt9467_enable_chgdet_flow(info, false);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: disable usb chrdet fail\n",
+		dev_err_ratelimited(info->dev, "%s: disable usb chrdet fail\n",
 			__func__);
 		goto err;
 	}
 
 	ret = rt9467_clr_bit(info, RT9467_REG_CHG_DPDM1, 0x40);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: disable attach delay fail\n",
+		dev_err_ratelimited(info->dev, "%s: disable attach delay fail\n",
 			__func__);
 		goto err;
 	}
@@ -3245,7 +3259,7 @@ static int rt9467_init_setting(struct rt9467_info *info)
 	/* mask all irq */
 	ret = rt9467_maskall_irq(info);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: mask all irq fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: mask all irq fail\n", __func__);
 		goto err;
 	}
 
@@ -3253,67 +3267,67 @@ static int rt9467_init_setting(struct rt9467_info *info)
 	ret = rt9467_i2c_block_read(info, RT9467_REG_CHG_STATC, ARRAY_SIZE(evt),
 		evt);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: clr evt fail(%d)\n", __func__, ret);
+		dev_err_ratelimited(info->dev, "%s: clr evt fail(%d)\n", __func__, ret);
 		goto err;
 	}
 
 	ret = __rt9467_set_ichg(info, desc->ichg);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: set ichg fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: set ichg fail\n", __func__);
 
 	ret = __rt9467_set_aicr(info, desc->aicr);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: set aicr fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: set aicr fail\n", __func__);
 
 	ret = __rt9467_set_mivr(info, desc->mivr);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: set mivr fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: set mivr fail\n", __func__);
 
 	ret = __rt9467_set_cv(info, desc->cv);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: set cv fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: set cv fail\n", __func__);
 
 	ret = __rt9467_set_ieoc(info, desc->ieoc);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: set ieoc fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: set ieoc fail\n", __func__);
 
 	ret = __rt9467_enable_te(info, desc->en_te);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: set te fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: set te fail\n", __func__);
 
 	ret = rt9467_set_safety_timer(info, desc->safety_timer);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: set fast timer fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: set fast timer fail\n", __func__);
 
 	ret = __rt9467_enable_safety_timer(info, true);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: enable chg timer fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: enable chg timer fail\n", __func__);
 
 	ret = rt9467_enable_wdt(info, desc->en_wdt);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: set wdt fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: set wdt fail\n", __func__);
 
 	ret = rt9467_enable_jeita(info, desc->en_jeita);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: disable jeita fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: disable jeita fail\n", __func__);
 
 	ret = rt9467_enable_irq_pulse(info, desc->en_irq_pulse);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: set irq pulse fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: set irq pulse fail\n", __func__);
 
 	/* set ircomp according to BIF */
 	ret = rt9467_set_ircmp_resistor(info, desc->ircmp_resistor);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: set ircmp resistor fail\n",
+		dev_err_ratelimited(info->dev, "%s: set ircmp resistor fail\n",
 			__func__);
 
 	ret = rt9467_set_ircmp_vclamp(info, desc->ircmp_vclamp);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: set ircmp clamp fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: set ircmp clamp fail\n", __func__);
 
 	ret = rt9467_sw_workaround(info);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: workaround fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: workaround fail\n", __func__);
 		return ret;
 	}
 
@@ -3321,7 +3335,7 @@ static int rt9467_init_setting(struct rt9467_info *info)
 	if (strcmp(info->desc->chg_dev_name, "secondary_chg") == 0) {
 		ret = rt9467_enable_hz(info, true);
 		if (ret < 0)
-			dev_notice(info->dev, "%s: hz sec chg fail\n",
+			dev_err_ratelimited(info->dev, "%s: hz sec chg fail\n",
 				__func__);
 	}
 err:
@@ -3339,14 +3353,14 @@ static int rt9467_plug_in(struct charger_device *chg_dev)
 	if (info->desc->en_wdt) {
 		ret = rt9467_enable_wdt(info, true);
 		if (ret < 0)
-			dev_notice(info->dev, "%s: en wdt fail\n", __func__);
+			dev_err_ratelimited(info->dev, "%s: en wdt fail\n", __func__);
 	}
 
 	/* Enable charging */
 	if (strcmp(info->desc->chg_dev_name, "primary_chg") == 0) {
 		ret = rt9467_enable_charging(chg_dev, true);
 		if (ret < 0)
-			dev_notice(info->dev, "%s: en chg fail\n", __func__);
+			dev_err_ratelimited(info->dev, "%s: en chg fail\n", __func__);
 	}
 
 	return ret;
@@ -3365,20 +3379,20 @@ static int rt9467_plug_out(struct charger_device *chg_dev)
 	/* Disable charging */
 	ret = rt9467_enable_charging(chg_dev, false);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: disable chg fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: disable chg fail\n", __func__);
 		return ret;
 	}
 
 	/* Disable WDT */
 	ret = rt9467_enable_wdt(info, false);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: disable wdt fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: disable wdt fail\n", __func__);
 
 	/* enable HZ mode of secondary charger */
 	if (strcmp(info->desc->chg_dev_name, "secondary_chg") == 0) {
 		ret = rt9467_enable_hz(info, true);
 		if (ret < 0)
-			dev_notice(info->dev, "%s: en hz of sec chg fail\n",
+			dev_err_ratelimited(info->dev, "%s: en hz of sec chg fail\n",
 				__func__);
 	}
 
@@ -3484,13 +3498,13 @@ static int rt9467_reset_eoc_state(struct charger_device *chg_dev)
 	rt9467_enable_hidden_mode(info, true);
 	ret = rt9467_set_bit(info, RT9467_REG_CHG_HIDDEN_CTRL1, 0x80);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: set eoc rst fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: set eoc rst fail\n", __func__);
 		goto out;
 	}
 
 	ret = rt9467_clr_bit(info, RT9467_REG_CHG_HIDDEN_CTRL1, 0x80);
 	if (ret < 0)
-		dev_notice(info->dev, "%s: clr eoc rst fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: clr eoc rst fail\n", __func__);
 out:
 	rt9467_enable_hidden_mode(info, false);
 	return ret;
@@ -3577,7 +3591,7 @@ static void rt9467_init_setting_work_handler(struct work_struct *work)
 		ret = rt9467_select_input_current_limit(info,
 			RT9467_IINLMTSEL_AICR);
 		if (ret < 0) {
-			dev_notice(info->dev, "%s: sel ilmtsel fail\n",
+			dev_err_ratelimited(info->dev, "%s: sel ilmtsel fail\n",
 				__func__);
 			retry_cnt++;
 		}
@@ -3590,7 +3604,7 @@ static void rt9467_init_setting_work_handler(struct work_struct *work)
 		/* Disable hardware ILIM */
 		ret = rt9467_enable_ilim(info, false);
 		if (ret < 0) {
-			dev_notice(info->dev, "%s: disable ilim fail\n",
+			dev_err_ratelimited(info->dev, "%s: disable ilim fail\n",
 				__func__);
 			retry_cnt++;
 		}
@@ -3659,7 +3673,7 @@ static int rt9467_probe(struct i2c_client *client,
 
 	/* Is HW exist */
 	if (!rt9467_is_hw_exist(info)) {
-		dev_notice(info->dev, "%s: no rt9467 exists\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: no rt9467 exists\n", __func__);
 		ret = -ENODEV;
 		goto err_no_dev;
 	}
@@ -3667,7 +3681,7 @@ static int rt9467_probe(struct i2c_client *client,
 
 	ret = rt9467_parse_dt(info, &client->dev);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: parse dt fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: parse dt fail\n", __func__);
 		goto err_parse_dt;
 	}
 
@@ -3680,18 +3694,18 @@ static int rt9467_probe(struct i2c_client *client,
 #if 0 /* If you need ext usbsw, uncomment this part */
 	info->usb_switch = switch_dev_get_by_name("usb_switch");
 	if (!info->usb_switch)
-		dev_notice(info->dev, "%s: get usb switch fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: get usb switch fail\n", __func__);
 #endif
 
 	ret = rt9467_reset_chip(info);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: reset chip fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: reset chip fail\n", __func__);
 		goto err_reset_chip;
 	}
 
 	ret = rt9467_init_setting(info);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: init setting fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: init setting fail\n", __func__);
 		goto err_init_setting;
 	}
 
@@ -3706,13 +3720,13 @@ static int rt9467_probe(struct i2c_client *client,
 
 	ret = rt9467_irq_register(info);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: irq register fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: irq register fail\n", __func__);
 		goto err_irq_register;
 	}
 
 	ret = rt9467_irq_init(info);
 	if (ret < 0) {
-		dev_notice(info->dev, "%s: irq init fail\n", __func__);
+		dev_err_ratelimited(info->dev, "%s: irq init fail\n", __func__);
 		goto err_irq_init;
 	}
 

@@ -735,7 +735,7 @@ static int mt_charger_probe(struct platform_device *pdev)
 	mt_chg->chg_psy = power_supply_register(&pdev->dev,
 		&mt_chg->chg_desc, &mt_chg->chg_cfg);
 	if (IS_ERR(mt_chg->chg_psy)) {
-		dev_notice(&pdev->dev, "Failed to register power supply: %ld\n",
+		dev_err(&pdev->dev, "Failed to register power supply: %ld\n",
 			PTR_ERR(mt_chg->chg_psy));
 		ret = PTR_ERR(mt_chg->chg_psy);
 		return ret;
@@ -744,7 +744,7 @@ static int mt_charger_probe(struct platform_device *pdev)
 	mt_chg->ac_psy = power_supply_register(&pdev->dev, &mt_chg->ac_desc,
 		&mt_chg->ac_cfg);
 	if (IS_ERR(mt_chg->ac_psy)) {
-		dev_notice(&pdev->dev, "Failed to register power supply: %ld\n",
+		dev_err(&pdev->dev, "Failed to register power supply: %ld\n",
 			PTR_ERR(mt_chg->ac_psy));
 		ret = PTR_ERR(mt_chg->ac_psy);
 		goto err_ac_psy;
@@ -753,7 +753,7 @@ static int mt_charger_probe(struct platform_device *pdev)
 	mt_chg->main_psy = power_supply_register(&pdev->dev, &mt_chg->main_desc,
 		&mt_chg->main_cfg);
 	if (IS_ERR(mt_chg->main_psy)) {
-		dev_notice(&pdev->dev, "Failed to register power supply: %ld\n",
+		dev_err(&pdev->dev, "Failed to register power supply: %ld\n",
 			PTR_ERR(mt_chg->main_psy));
 		ret = PTR_ERR(mt_chg->main_psy);
 		goto err_main_psy;
@@ -762,7 +762,7 @@ static int mt_charger_probe(struct platform_device *pdev)
 	mt_chg->usb_psy = power_supply_register(&pdev->dev, &mt_chg->usb_desc,
 		&mt_chg->usb_cfg);
 	if (IS_ERR(mt_chg->usb_psy)) {
-		dev_notice(&pdev->dev, "Failed to register power supply: %ld\n",
+		dev_err(&pdev->dev, "Failed to register power supply: %ld\n",
 			PTR_ERR(mt_chg->usb_psy));
 		ret = PTR_ERR(mt_chg->usb_psy);
 		goto err_usb_psy;

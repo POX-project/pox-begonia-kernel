@@ -469,7 +469,7 @@ int _charger_manager_set_input_current_limit(struct charger_manager *info,
 			pdata->thermal_input_current_limit = input_current;
 		}
 
-		chr_err("%s: idx:%d en:%d\n", __func__, idx, input_current);
+		chr_info("%s: idx:%d en:%d\n", __func__, idx, input_current);
 		_mtk_charger_change_current_setting(info);
 		_wake_up_charger(info);
 		return 0;
@@ -501,7 +501,7 @@ int charger_manager_set_charging_current_limit(
 			return -ENOTSUPP;
 
 		pdata->thermal_charging_current_limit = charging_current;
-		chr_err("%s: dev:%s idx:%d en:%d\n", __func__,
+		chr_info("%s: dev:%s idx:%d en:%d\n", __func__,
 			dev_name(consumer->dev), idx, charging_current);
 		_mtk_charger_change_current_setting(info);
 		_wake_up_charger(info);
@@ -595,7 +595,10 @@ int charger_manager_get_zcv(struct charger_consumer *consumer, int idx, u32 *uV)
 	} else {
 		chr_err("%s info is null\n", __func__);
 	}
-	chr_err("%s zcv:%d ret:%d\n", __func__, *uV, ret);
+	if (ret < 0)
+		chr_err("%s: get zcv failed: ret=%d\n", __func__, ret);
+	else
+		chr_info("%s zcv:%d\n", __func__, *uV);
 
 	return 0;
 }
@@ -1918,17 +1921,17 @@ static void charger_check_status(struct charger_manager *info)
 		if (vhigh_hold) {
 			charging = false;
 			g_battery_bypass_reason = 3; /* Over-voltage guard */
-			chr_err("[POX_BATT] health guard: VBAT %dmV over-voltage, charging held off\n", vbat);
+			pr_warn_ratelimited("[POX_BATT] health guard: VBAT %dmV over-voltage, charging held off\n", vbat);
 		} else if (vlow_hold || lowsoc_hold) {
 			charging = true;
 			g_battery_bypass_reason = 0; /* UVLO guard: keep VSYS supported */
 			if (g_battery_bypass_mode)
-				chr_err("[POX_BATT] health guard: soc %d vbat %dmV low, bypass deferred to avoid brownout freeze\n", uisoc, vbat);
+				pr_warn_ratelimited("[POX_BATT] health guard: soc %d vbat %dmV low, bypass deferred to avoid brownout freeze\n", uisoc, vbat);
 		} else if (weak_hold) {
 			charging = true;
 			g_battery_bypass_reason = 0; /* Aged/high-ESR sag: gentle charge, no path flapping */
 			if (g_battery_bypass_mode)
-				chr_err("[POX_BATT] health guard: weak sag soc %d vbat %dmV, bypass deferred for smooth power\n", uisoc, vbat);
+				pr_warn_ratelimited("[POX_BATT] health guard: weak sag soc %d vbat %dmV, bypass deferred for smooth power\n", uisoc, vbat);
 		} else if (g_battery_bypass_mode) {
 			charging = false;
 			g_battery_bypass_reason = 1; /* Manual Direct Power Bypass */
@@ -2471,7 +2474,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
 		>= 0) {
 		info->data.temp_t4_thres = val;
 	} else {
-		chr_err("use default TEMP_T4_THRES:%d\n",
+		chr_info("use default TEMP_T4_THRES:%d\n",
 			TEMP_T4_THRES);
 		info->data.temp_t4_thres = TEMP_T4_THRES;
 	}
@@ -2480,7 +2483,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
 		>= 0) {
 		info->data.temp_t4_thres_minus_x_degree = val;
 	} else {
-		chr_err("use default TEMP_T4_THRES_MINUS_X_DEGREE:%d\n",
+		chr_info("use default TEMP_T4_THRES_MINUS_X_DEGREE:%d\n",
 			TEMP_T4_THRES_MINUS_X_DEGREE);
 		info->data.temp_t4_thres_minus_x_degree =
 					TEMP_T4_THRES_MINUS_X_DEGREE;
@@ -2490,7 +2493,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
 		>= 0) {
 		info->data.temp_t3_thres = val;
 	} else {
-		chr_err("use default TEMP_T3_THRES:%d\n",
+		chr_info("use default TEMP_T3_THRES:%d\n",
 			TEMP_T3_THRES);
 		info->data.temp_t3_thres = TEMP_T3_THRES;
 	}
@@ -2499,7 +2502,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
 		>= 0) {
 		info->data.temp_t3_thres_minus_x_degree = val;
 	} else {
-		chr_err("use default TEMP_T3_THRES_MINUS_X_DEGREE:%d\n",
+		chr_info("use default TEMP_T3_THRES_MINUS_X_DEGREE:%d\n",
 			TEMP_T3_THRES_MINUS_X_DEGREE);
 		info->data.temp_t3_thres_minus_x_degree =
 					TEMP_T3_THRES_MINUS_X_DEGREE;
@@ -2599,7 +2602,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
 		>= 0) {
 		info->thermal.max_charge_temp = val;
 	} else {
-		chr_err("use default MAX_CHARGE_TEMP:%d\n",
+		chr_info("use default MAX_CHARGE_TEMP:%d\n",
 			MAX_CHARGE_TEMP);
 		info->thermal.max_charge_temp = MAX_CHARGE_TEMP;
 	}
@@ -2608,7 +2611,7 @@ static int mtk_charger_parse_dt(struct charger_manager *info,
 	    >= 0) {
 		info->thermal.max_charge_temp_minus_x_degree = val;
 	} else {
-		chr_err("use default MAX_CHARGE_TEMP_MINUS_X_DEGREE:%d\n",
+		chr_info("use default MAX_CHARGE_TEMP_MINUS_X_DEGREE:%d\n",
 			MAX_CHARGE_TEMP_MINUS_X_DEGREE);
 		info->thermal.max_charge_temp_minus_x_degree =
 					MAX_CHARGE_TEMP_MINUS_X_DEGREE;
@@ -3580,6 +3583,7 @@ int pox_battery_status_get(char *buf, size_t size)
 }
 EXPORT_SYMBOL(pox_battery_status_get);
 
+/* Begonia boots with the 18 W target before userspace starts. */
 static int g_battery_fast_charge = 1;
 static int g_battery_charge_watt = 18;
 static int g_battery_pd_min_watt = 5;
@@ -3687,10 +3691,6 @@ void pox_get_target_currents(int watt, int vbus_mv, int vbat_mv,
 
 	/* Input current: W / Vbus (in uA) */
 	total_aicr = (int)(((u64)watt * 1000000000ULL) / (u32)vbus_mv);
-
-	/* Ensure total_aicr is at least 2.0A for 18W on standard 9V adapters */
-	if (watt >= 18 && vbus_mv >= 7000 && total_aicr < 2000000)
-		total_aicr = 2000000;
 
 	/* Battery charging current: (W * 0.90) / Vbat (in uA) */
 	total_ichg = (int)(((u64)watt * 900000000ULL) / (u32)vbat_mv);

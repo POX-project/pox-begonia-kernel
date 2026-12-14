@@ -27,6 +27,7 @@ struct mtk_pdc {
 	bool check_impedance;
 	int pd_cap_max_watt;
 	int pd_idx;
+	int pd_active_ma;
 	int pd_reset_idx;
 	int pd_boost_idx;
 	int pd_buck_idx;

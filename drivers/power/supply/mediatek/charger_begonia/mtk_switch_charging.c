@@ -180,10 +180,8 @@ static void swchg_select_charging_current_limit(struct charger_manager *info)
 			pdata->charging_current_limit = 2000000;
 		} else {
 			chr_err("type-C: inquire rp error\n");
-			pdata->input_current_limit =
-				info->data.ac_charger_input_current;
-			pdata->charging_current_limit =
-				info->data.ac_charger_current;
+			pdata->input_current_limit = 500000;
+			pdata->charging_current_limit = 500000;
 		}
 
 		chr_err("type-C:%d current:%d\n",
@@ -194,11 +192,10 @@ static void swchg_select_charging_current_limit(struct charger_manager *info)
 		int vbus = 0, cur = 0, idx = 0;
 
 		ret = mtk_pdc_get_setting(info, &vbus, &cur, &idx);
-		if (ret != -1 && idx != -1) {
+		if (!ret && cur > 0 && !mtk_pdc_setup(info, idx)) {
 			pdata->input_current_limit = cur * 1000;
 			pdata->charging_current_limit =
 				info->data.pd_charger_current;
-			mtk_pdc_setup(info, idx);
 		} else {
 			pdata->input_current_limit =
 				info->data.usb_charger_current_configured;
@@ -316,6 +313,18 @@ static void swchg_select_charging_current_limit(struct charger_manager *info)
 					pdata->input_current_limit_by_aicl;
 	}
 done:
+	/* Force/unlimited paths above run before charger-type selection. */
+	if (info->chr_type == STANDARD_HOST ||
+	    info->chr_type == CHARGING_HOST) {
+		if (pdata->input_current_limit > 500000) {
+			pr_warn_ratelimited("[charger] USB host input current %d uA exceeds 500000 uA; clamping\n",
+				pdata->input_current_limit);
+			pdata->input_current_limit = 500000;
+		}
+		if (pdata->charging_current_limit > 500000)
+			pdata->charging_current_limit = 500000;
+	}
+
 	ret = charger_dev_get_min_charging_current(info->chg1_dev, &ichg1_min);
 	if (ret != -ENOTSUPP && pdata->charging_current_limit < ichg1_min)
 		pdata->charging_current_limit = 0;

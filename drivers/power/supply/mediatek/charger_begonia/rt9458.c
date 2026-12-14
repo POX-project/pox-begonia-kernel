@@ -272,20 +272,20 @@ static inline int rt9458_set_aicr(struct rt9458_info *ri, unsigned long uA)
 	ret = rt9458_reg_assign_bits(ri, RT9458_REG_CTRL2, RT9458_IAICR_MASK,
 				     iaicr << RT9458_IAICR_SHFT);
 	if (ret < 0) {
-		dev_info(ri->dev, "config iaicr fail\n");
+		dev_err_ratelimited(ri->dev, "config iaicr fail\n");
 		return ret;
 	}
 	ret = rt9458_reg_assign_bits(ri, RT9458_REG_CTRL6,
 				     RT9458_IAICRSEL_MASK,
 				     (iaicr_sel ? 0xff : 0));
 	if (ret < 0) {
-		dev_info(ri->dev, "config iaicr_sel fail\n");
+		dev_err_ratelimited(ri->dev, "config iaicr_sel fail\n");
 		return ret;
 	}
 	/* config aicr to internal aicr register */
 	ret = rt9458_reg_set_bits(ri, RT9458_REG_CTRL2, RT9458_IAICRINT_MASK);
 	if (ret < 0) {
-		dev_info(ri->dev, "config iaicr_int  fail\n");
+		dev_err_ratelimited(ri->dev, "config iaicr_int  fail\n");
 		return ret;
 	}
 	return 0;
@@ -657,25 +657,25 @@ static int rt9458_charger_dump_registers(struct charger_device *chg_dev)
 
 	ret = rt9458_charger_get_ichg(chg_dev, &ichg);
 	if (ret < 0)
-		dev_info(ri->dev, "get ichg fail\n");
+		dev_err_ratelimited(ri->dev, "get ichg fail\n");
 	ret = rt9458_charger_get_aicr(chg_dev, &aicr);
 	if (ret < 0)
-		dev_info(ri->dev, "get aicr fail\n");
+		dev_err_ratelimited(ri->dev, "get aicr fail\n");
 	ret = rt9458_get_mivr(ri, &mivr);
 	if (ret < 0)
-		dev_info(ri->dev, "get mivr fail\n");
+		dev_err_ratelimited(ri->dev, "get mivr fail\n");
 	ret = rt9458_charger_is_enabled(chg_dev, &chg_en);
 	if (ret < 0)
-		dev_info(ri->dev, "get charger enabled fail\n");
+		dev_err_ratelimited(ri->dev, "get charger enabled fail\n");
 	ret = rt9458_get_ieoc(ri, &ieoc);
 	if (ret < 0)
-		dev_info(ri->dev, "get ieoc fail\n");
+		dev_err_ratelimited(ri->dev, "get ieoc fail\n");
 	ret = rt9458_charger_get_cv(chg_dev, &voreg);
 	if (ret < 0)
-		dev_info(ri->dev, "get cv fail\n");
+		dev_err_ratelimited(ri->dev, "get cv fail\n");
 	ret = rt9458_charger_get_charging_stat(chg_dev, &chg_stat);
 	if (ret < 0)
-		dev_info(ri->dev, "get charger status fail\n");
+		dev_err_ratelimited(ri->dev, "get charger status fail\n");
 
 	if (dbg_log_en) {
 		for (i = RT9458_REG_CTRL1; i <= RT9458_REG_CTRL8; i++) {
@@ -913,7 +913,7 @@ static irqreturn_t rt9458_intr_handler(int irq, void *dev_id)
 	ret = rt9458_reg_block_read(ri, RT9458_REG_IRQ1,
 				    RT9458_IRQ_REGNUM, event);
 	if (ret < 0) {
-		dev_info(ri->dev, "read irq event fail\n");
+		dev_err_ratelimited(ri->dev, "read irq event fail\n");
 		goto out_intr_handler;
 	}
 	for (i = 0; i < RT9458_IRQ_REGNUM; i++) {
@@ -943,7 +943,7 @@ static int rt9458_chip_irq_init(struct rt9458_info *ri)
 	ret = devm_gpio_request_one(ri->dev, pdata->intr_gpio, GPIOF_IN,
 				    "rt9458_intr_gpio");
 	if (ret < 0) {
-		dev_info(ri->dev, "request gpio fail\n");
+		dev_err_ratelimited(ri->dev, "request gpio fail\n");
 		return ret;
 	}
 	ri->irq = gpio_to_irq(pdata->intr_gpio);
@@ -952,7 +952,7 @@ static int rt9458_chip_irq_init(struct rt9458_info *ri)
 					IRQF_TRIGGER_FALLING | IRQF_ONESHOT,
 					dev_name(ri->dev), ri);
 	if (ret < 0) {
-		dev_info(ri->dev, "request interrupt fail\n");
+		dev_err_ratelimited(ri->dev, "request interrupt fail\n");
 		return ret;
 	}
 	device_init_wakeup(ri->dev, true);
@@ -990,37 +990,37 @@ static int rt9458_chip_pdata_init(struct rt9458_info *ri)
 
 	ret = rt9458_set_mivr(ri, pdata->mivr);
 	if (ret < 0) {
-		dev_info(ri->dev, "set mivr fail\n");
+		dev_err_ratelimited(ri->dev, "set mivr fail\n");
 		return ret;
 	}
 	ret = rt9458_set_aicr(ri, pdata->aicr);
 	if (ret < 0) {
-		dev_info(ri->dev, "set aicr fail\n");
+		dev_err_ratelimited(ri->dev, "set aicr fail\n");
 		return ret;
 	}
 	ret = rt9458_set_vmreg(ri, pdata->vmreg);
 	if (ret < 0) {
-		dev_info(ri->dev, "set vmreg fail\n");
+		dev_err_ratelimited(ri->dev, "set vmreg fail\n");
 		return ret;
 	}
 	ret = rt9458_set_voreg(ri, pdata->voreg);
 	if (ret < 0) {
-		dev_info(ri->dev, "set voreg fail\n");
+		dev_err_ratelimited(ri->dev, "set voreg fail\n");
 		return ret;
 	}
 	ret = rt9458_set_ichg(ri, pdata->ichg);
 	if (ret < 0) {
-		dev_info(ri->dev, "set ichg fail\n");
+		dev_err_ratelimited(ri->dev, "set ichg fail\n");
 		return ret;
 	}
 	ret = rt9458_set_ieoc(ri, pdata->ieoc);
 	if (ret < 0) {
-		dev_info(ri->dev, "set ieoc fail\n");
+		dev_err_ratelimited(ri->dev, "set ieoc fail\n");
 		return ret;
 	}
 	ret = rt9458_set_eoc_shdn(ri, pdata->enable_eoc_shdn);
 	if (ret < 0)
-		dev_info(ri->dev, "set eoc shutdown fail\n");
+		dev_err_ratelimited(ri->dev, "set eoc shutdown fail\n");
 	if (!strcmp(pdata->chg_name, "secondary_chg"))
 		rt9458_set_chg_enable(ri, false);
 	return ret;
@@ -1033,27 +1033,27 @@ static int rt9458_chip_reset(struct i2c_client *i2c)
 
 	ret = i2c_smbus_write_byte_data(i2c, RT9458_REG_CTRL4, 0x80);
 	if (ret < 0) {
-		dev_info(&i2c->dev, "chip reset fail\n");
+		dev_err_ratelimited(&i2c->dev, "chip reset fail\n");
 		return ret;
 	}
 	msleep(20);
 	/* default disable safety timer */
 	ret = i2c_smbus_write_byte_data(i2c, RT9458_REG_CTRL5, 0x02);
 	if (ret < 0) {
-		dev_info(&i2c->dev, "default disable timer fail\n");
+		dev_err_ratelimited(&i2c->dev, "default disable timer fail\n");
 		return ret;
 	}
 	memset(tmp, 0xff, RT9458_IRQ_REGNUM);
 	ret = i2c_smbus_write_i2c_block_data(i2c, RT9458_REG_MASK1,
 					     RT9458_IRQ_REGNUM, tmp);
 	if (ret < 0) {
-		dev_info(&i2c->dev, "set all masked fail\n");
+		dev_err_ratelimited(&i2c->dev, "set all masked fail\n");
 		return ret;
 	}
 	ret = i2c_smbus_read_i2c_block_data(i2c, RT9458_REG_IRQ1,
 					    RT9458_IRQ_REGNUM, tmp);
 	if (ret < 0) {
-		dev_info(&i2c->dev, "read all irqevents fail\n");
+		dev_err_ratelimited(&i2c->dev, "read all irqevents fail\n");
 		return ret;
 	}
 	return 0;
@@ -1065,12 +1065,12 @@ static inline int rt9458_i2c_detect_devid(struct i2c_client *i2c)
 
 	ret = i2c_smbus_read_byte_data(i2c, RT9458_REG_DEVID);
 	if (ret < 0) {
-		dev_info(&i2c->dev, "%s: chip io may bail\n", __func__);
+		dev_err_ratelimited(&i2c->dev, "%s: chip io may bail\n", __func__);
 		return ret;
 	}
 	dev_dbg(&i2c->dev, "%s: dev_id 0x%02x\n", __func__, ret);
 	if ((ret & 0xf0) != 0x00) {
-		dev_info(&i2c->dev, "%s: vendor id not correct\n", __func__);
+		dev_err_ratelimited(&i2c->dev, "%s: vendor id not correct\n", __func__);
 		return -ENODEV;
 	}
 	/* finally return the rev id */
@@ -1164,7 +1164,7 @@ static int rt9458_i2c_probe(struct i2c_client *i2c,
 					      &rt9458_chg_ops,
 					      &rt9458_chg_props);
 	if (IS_ERR(ri->chg_dev)) {
-		dev_info(ri->dev, "charger device register fail\n");
+		dev_err_ratelimited(ri->dev, "charger device register fail\n");
 		return PTR_ERR(ri->chg_dev);
 	}
 #endif /* #if (CONFIG_MTK_GAUGE_VERSION == 30) */
