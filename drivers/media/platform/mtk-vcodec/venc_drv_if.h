@@ -46,8 +46,26 @@ struct venc_inst {
 	unsigned int prepend_hdr;
 	struct venc_vcu_inst vcu_inst;
 	struct venc_vsi *vsi;
+	struct venc_vsi_legacy *vsi_legacy;
+	bool legacy_abi;
 	struct mtk_vcodec_ctx *ctx;
 };
+
+/*
+ * Runtime Codec2 vs OMX layout selection. When legacy_abi is set, the shared
+ * venc_vsi is the shorter pre-Codec2 layout and new-only fields are skipped.
+ */
+#define VENC_VSI_FIELD(inst, name) \
+	(*((inst)->legacy_abi ? &(inst)->vsi_legacy->name : &(inst)->vsi->name))
+#define VENC_VSI_CFG(inst, name) \
+	(*((inst)->legacy_abi ? &(inst)->vsi_legacy->config.name : \
+		&(inst)->vsi->config.name))
+#define VENC_VSI_VENC(inst, name) \
+	(*((inst)->legacy_abi ? &(inst)->vsi_legacy->venc.name : \
+		&(inst)->vsi->venc.name))
+#define VENC_VSI_LISTFREE(inst) \
+	((inst)->legacy_abi ? &(inst)->vsi_legacy->list_free : \
+		&(inst)->vsi->list_free)
 
 /*
  * enum venc_start_opt - encode frame option used in venc_if_encode()
@@ -85,6 +103,11 @@ struct venc_resolution_change {
 	__u32 framerate;
 	__u32 resolutionchange;
 };
+
+extern struct mtk_video_fmt
+	mtk_venc_formats[MTK_MAX_ENC_CODECS_SUPPORT];
+extern struct mtk_codec_framesizes
+	mtk_venc_framesizes[MTK_MAX_ENC_CODECS_SUPPORT];
 
 /*
  * venc_if_init - Create the driver handle
@@ -141,5 +164,8 @@ void venc_encode_prepare(void *ctx_prepare,
 		unsigned int core_id, unsigned long *flags);
 void venc_encode_unprepare(void *ctx_unprepare,
 		unsigned int core_id, unsigned long *flags);
+
+int venc_lock(void *ctx_lock, int core_id, bool sec);
+void venc_unlock(void *ctx_unlock, int core_id);
 
 #endif /* _VENC_DRV_IF_H_ */
