@@ -1146,6 +1146,73 @@ static unsigned int _calc_new_opp_idx(struct mt_cpu_dvfs *p, int new_opp_idx)
 	return new_opp_idx;
 }
 
+#if defined(CONFIG_POX_OVERCLOCK) && defined(CONFIG_HYBRID_CPU_DVFS)
+/*
+ * The DVFS hardware takes its limits from here and ignores cpufreq policy
+ * notifiers, so this is the only place a ceiling holds. Both clusters start at
+ * stock. OPP index 0 is the fastest; "min" is the index of the slowest.
+ */
+#define POX_CLUSTERS 2
+static DEFINE_SPINLOCK(pox_ceiling_lock);
+static const unsigned int pox_stock_khz[POX_CLUSTERS] = { 2000000, 2050000 };
+static unsigned int pox_ceiling_khz[POX_CLUSTERS] = { 2000000, 2050000 };
+static int pox_ppm_min[POX_CLUSTERS] = { -1, -1 };
+static int pox_ppm_max[POX_CLUSTERS] = { -1, -1 };
+
+/* Called with pox_ceiling_lock held. */
+static void pox_set_limits(unsigned int cluster)
+{
+	struct mt_cpu_dvfs *p = id_to_cpu_dvfs(cluster);
+	int min = pox_ppm_min[cluster], max = pox_ppm_max[cluster], cap = 0;
+
+	if (!p->opp_tbl)
+		return;
+	while (cap < p->nr_opp_tbl - 1 &&
+	       cpu_dvfs_get_freq_by_idx(p, cap) > pox_ceiling_khz[cluster])
+		cap++;
+	if (max < cap)
+		max = cap;
+	if (min < 0)
+		min = p->nr_opp_tbl - 1;
+	else if (min < cap)
+		min = cap;
+	cpuhvfs_set_min_max(cluster, min, max);
+}
+
+/* Ceilings in kHz, 0 meaning stock. Only listed points above stock are taken. */
+int mt_cpufreq_pox_set_ceiling(unsigned int little, unsigned int big)
+{
+	const unsigned int khz[POX_CLUSTERS] = { little, big };
+	unsigned long flags;
+	unsigned int i;
+	int idx;
+
+	for (i = 0; i < POX_CLUSTERS; i++) {
+		struct mt_cpu_dvfs *p = id_to_cpu_dvfs(i);
+
+		if (!p->opp_tbl)
+			return -ENODEV;
+		if (!khz[i])
+			continue;
+		if (khz[i] < pox_stock_khz[i])
+			return -EINVAL;
+		for (idx = 0; idx < p->nr_opp_tbl; idx++)
+			if (cpu_dvfs_get_freq_by_idx(p, idx) == khz[i])
+				break;
+		if (idx == p->nr_opp_tbl)
+			return -EINVAL;
+	}
+
+	spin_lock_irqsave(&pox_ceiling_lock, flags);
+	for (i = 0; i < POX_CLUSTERS; i++) {
+		pox_ceiling_khz[i] = khz[i] ? khz[i] : pox_stock_khz[i];
+		pox_set_limits(i);
+	}
+	spin_unlock_irqrestore(&pox_ceiling_lock, flags);
+	return 0;
+}
+#endif
+
 static void ppm_limit_callback(struct ppm_client_req req)
 {
 	struct ppm_client_req *ppm = (struct ppm_client_req *)&req;
@@ -1153,6 +1220,24 @@ static void ppm_limit_callback(struct ppm_client_req req)
 
 #ifdef CONFIG_HYBRID_CPU_DVFS
 	for (i = 0; i < ppm->cluster_num; i++) {
+#ifdef CONFIG_POX_OVERCLOCK
+		if (i < POX_CLUSTERS) {
+			unsigned long flags;
+			bool advised = ppm->cpu_limit[i].has_advise_freq;
+
+			spin_lock_irqsave(&pox_ceiling_lock, flags);
+			pox_ppm_min[i] = advised ?
+				ppm->cpu_limit[i].advise_cpufreq_idx :
+				ppm->cpu_limit[i].min_cpufreq_idx;
+			pox_ppm_max[i] = advised ?
+				ppm->cpu_limit[i].advise_cpufreq_idx :
+				ppm->cpu_limit[i].max_cpufreq_idx;
+			pox_set_limits(i);
+			spin_unlock_irqrestore(&pox_ceiling_lock, flags);
+			cpuhvfs_write_advise_freq(i, advised);
+			continue;
+		}
+#endif
 		if (ppm->cpu_limit[i].has_advise_freq)
 			cpuhvfs_set_min_max(i,
 				ppm->cpu_limit[i].advise_cpufreq_idx,

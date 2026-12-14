@@ -527,7 +527,7 @@ static int __init mtk_cooler_dtm_init(void)
 
 	err = init_cooler();
 	if (err) {
-		tscpu_printk("%s fail\n", __func__);
+		pr_err("%s failed: %d\n", __func__, err);
 		return err;
 	}
 	for (i = 0; i < Num_of_OPP; i++) {

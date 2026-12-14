@@ -1671,7 +1671,7 @@ enum thermal_bank_name bank_num)
 		mt_reg_sync_writel(0x00000007, TEMPMONCTL0);
 		break;
 	default:
-		tscpu_printk("Error at %s\n", __func__);
+		pr_err_once("Invalid thermal sensor count in %s\n", __func__);
 		break;
 	}
 }

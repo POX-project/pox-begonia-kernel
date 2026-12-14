@@ -887,12 +887,10 @@ static void set_tc_trigger_hw_protect
 		tscpu_g_tc[tc_num].ts_number){
 		d_index = tscpu_g_tc[tc_num].dominator_ts_idx;
 	} else {
-		tscpu_printk("Error: Auxadc TC%d, dominator_ts_idx = %d should smaller than ts_number = %d\n",
+		pr_warn_once("AuxADC TC%d: dominator_ts_idx=%d should be smaller than ts_number=%d; using sensor point 0\n",
 			tc_num,
 			tscpu_g_tc[tc_num].dominator_ts_idx,
 			tscpu_g_tc[tc_num].ts_number);
-
-		tscpu_printk("Use the sensor point 0 as the dominated sensor\n");
 		d_index = 0;
 	}
 
@@ -1220,7 +1218,7 @@ static void tscpu_thermal_enable_all_periodoc_sensing_point(int tc_num)
 		mt_reg_sync_writel(0x0000000F, offset + TEMPMONCTL0);
 		break;
 	default:
-		tscpu_printk("Error at %s\n", __func__);
+		pr_err_once("Invalid thermal sensor count in %s\n", __func__);
 		break;
 	}
 }

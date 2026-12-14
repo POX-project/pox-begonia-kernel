@@ -119,6 +119,12 @@ static unsigned int __mt_gpufreq_calculate_dds(
 static void __mt_gpufreq_setup_opp_power_table(int num);
 static void __mt_gpufreq_cal_sb_opp_index(void);
 
+#ifdef CONFIG_POX_OVERCLOCK
+#define POX_GPU_PLL_MAX_FREQ POSDIV_2_MAX_FREQ
+#else
+#define POX_GPU_PLL_MAX_FREQ POSDIV_4_MAX_FREQ
+#endif
+
 /**
  * ===============================================
  * SECTION : Local variables definition
@@ -213,6 +219,8 @@ static unsigned int g_efuse_id;
 static unsigned int g_segment_id;
 static unsigned int g_max_opp_idx_num;
 static unsigned int g_segment_max_opp_idx;
+/* Fastest OPP this chip is sold at; the overclock switch can go above it. */
+static unsigned int g_pox_stock_top_idx;
 static unsigned int g_segment_min_opp_idx;
 static unsigned int g_enable_aging_test;
 static unsigned int g_cur_opp_freq;
@@ -704,7 +712,7 @@ void mt_gpufreq_enable_by_ptpod(void)
 void mt_gpufreq_disable_by_ptpod(void)
 {
 	int i = 0;
-	int target_idx = g_segment_max_opp_idx;
+	int target_idx = g_pox_stock_top_idx;
 
 	mutex_lock(&g_mfg_lock);
 
@@ -816,6 +824,12 @@ unsigned int mt_gpufreq_update_volt(
 				target_idx, larger, smaller, 2);
 			}
 		}
+	}
+
+	/* Points above this chip's stock clock keep their table voltage. */
+	for (i = g_segment_max_opp_idx; i < g_pox_stock_top_idx; i++) {
+		g_opp_table[i].gpufreq_volt = g_opp_table_default[i].gpufreq_volt;
+		g_opp_table[i].gpufreq_vsram = g_opp_table_default[i].gpufreq_vsram;
 	}
 
 	if (g_enable_aging_test)
@@ -2502,7 +2516,7 @@ static unsigned int __mt_gpufreq_calculate_dds(
 
 	/* only use posdiv 4 or 8 */
 	if ((freq_khz >= POSDIV_8_MIN_FREQ) &&
-		(freq_khz <= POSDIV_4_MAX_FREQ)) {
+		(freq_khz <= POX_GPU_PLL_MAX_FREQ)) {
 		dds = (((freq_khz / TO_MHZ_HEAD *
 				(1 << posdiv_power)) << DDS_SHIFT) /
 				MFGPLL_FIN + ROUNDING_VALUE) / TO_MHZ_TAIL;
@@ -2638,6 +2652,10 @@ static enum g_posdiv_power_enum __mt_gpufreq_get_posdiv_power(
 	 */
 	if (freq < POSDIV_4_MIN_FREQ)
 		posdiv_power = POSDIV_POWER_8;
+#ifdef CONFIG_POX_OVERCLOCK
+	else if (freq > POSDIV_4_MAX_FREQ)
+		posdiv_power = POSDIV_POWER_2;
+#endif
 
 	return posdiv_power;
 }
@@ -2841,6 +2859,34 @@ static void __mt_update_gpufreqs_power_table(void)
 }
 #endif
 
+#ifdef CONFIG_POX_OVERCLOCK
+static void __mt_gpufreq_update_max_limited_idx(void);
+
+/* 0 for stock, or the clock of the fastest listed point above it. */
+int mt_gpufreq_pox_set_ceiling(unsigned int khz)
+{
+	unsigned int idx = g_pox_stock_top_idx;
+	unsigned int i;
+
+	if (!g_opp_table)
+		return -ENODEV;
+	if (khz) {
+		for (i = g_segment_max_opp_idx; i < g_pox_stock_top_idx; i++)
+			if (g_opp_table[i].gpufreq_khz == khz)
+				break;
+		if (i >= g_pox_stock_top_idx)
+			return -EINVAL;
+		idx = i;
+	}
+
+	mutex_lock(&mt_gpufreq_power_lock);
+	g_limited_idx_array[IDX_POX_LIMITED] = idx;
+	__mt_gpufreq_update_max_limited_idx();
+	mutex_unlock(&mt_gpufreq_power_lock);
+	return 0;
+}
+#endif
+
 /* update OPP limited index for Thermal/Power/PBM protection */
 static void __mt_gpufreq_update_max_limited_idx(void)
 {
@@ -3003,6 +3049,41 @@ static void __mt_gpufreq_kick_pbm(int enable)
 	}
 }
 
+#ifdef CONFIG_POX_OVERCLOCK
+/*
+ * The G90T overclock ladder, in the slots above its 806 MHz stock point
+ * (0..14). Up to 900 MHz these are MediaTek's G95 voltages; above that they
+ * are this kernel's own, ending at the rail limits (VGPU 0.95 V, VSRAM 1.05 V).
+ */
+#define POX_GPU_STEPS 15
+static const struct g_opp_table_info pox_gpu_ladder[POX_GPU_STEPS] = {
+	GPUOP(1100000, 95000, 105000),
+	GPUOP(1075000, 95000, 105000),
+	GPUOP(1050000, 95000, 105000),
+	GPUOP(1025000, 94375, 104375),
+	GPUOP(1000000, 93750, 103750),
+	GPUOP(975000, 92500, 102500),
+	GPUOP(950000, 91250, 101250),
+	GPUOP(925000, 89375, 99375),
+	GPUOP(900000, 87500, 97500),
+	GPUOP(885000, 85625, 95625),
+	GPUOP(870000, 83750, 93750),
+	GPUOP(855000, 81875, 91875),
+	GPUOP(840000, 80625, 90625),
+	GPUOP(830000, 80000, 90000),
+	GPUOP(820000, 79375, 89375),
+};
+static unsigned int pox_gpu_factory_khz[POX_GPU_STEPS];
+
+/* GPU calibration is fed the factory frequencies, so stock points stay stock. */
+unsigned int mt_gpufreq_pox_factory_khz(unsigned int idx)
+{
+	if (idx < POX_GPU_STEPS && pox_gpu_factory_khz[idx])
+		return pox_gpu_factory_khz[idx];
+	return mt_gpufreq_get_freq_by_real_idx(idx);
+}
+#endif
+
 /*
  * (default) OPP table initialization
  */
@@ -3050,9 +3131,26 @@ static void __mt_gpufreq_setup_opp_table(
 
 	g_segment_min_opp_idx = NUM_OF_OPP_IDX - 1;
 
+	g_pox_stock_top_idx = g_segment_max_opp_idx;
+#ifdef CONFIG_POX_OVERCLOCK
+	/*
+	 * G90T stops at 806 MHz. Put the overclock ladder above it, and let a
+	 * limit the user lifts hold the stock clock.
+	 */
+	if (g_segment_id == MT6785T_SEGMENT) {
+		for (i = 0; i < POX_GPU_STEPS; i++) {
+			pox_gpu_factory_khz[i] = g_opp_table[i].gpufreq_khz;
+			g_opp_table[i] = pox_gpu_ladder[i];
+			g_opp_table_default[i] = pox_gpu_ladder[i];
+		}
+		g_segment_max_opp_idx = 0;
+		g_limited_idx_array[IDX_POX_LIMITED] = g_pox_stock_top_idx;
+	}
+#endif
+
 	g_max_opp_idx_num = num;
-	g_max_limited_idx = g_segment_max_opp_idx;
-	g_DVFS_off_by_ptpod_idx = g_segment_max_opp_idx;
+	g_max_limited_idx = g_pox_stock_top_idx;
+	g_DVFS_off_by_ptpod_idx = g_pox_stock_top_idx;
 
 	g_ptpod_opp_idx_table = g_ptpod_opp_idx_table_segment;
 	g_ptpod_opp_idx_num = ARRAY_SIZE(g_ptpod_opp_idx_table_segment);
@@ -3148,7 +3246,7 @@ static void __mt_gpufreq_set_initial(void)
 	unsigned int cur_preloader_idx = BOOTUP_OPP_IDX;
 
 	/* set default OPP index */
-	g_cur_opp_idx = g_segment_max_opp_idx;
+	g_cur_opp_idx = g_pox_stock_top_idx;
 
 	/* set POST DIVIDER initial value */
 	g_posdiv_power =
@@ -3453,6 +3551,10 @@ static void __mt_gpufreq_init_others(void)
 
 	for (i = 0; i < NUMBER_OF_LIMITED_IDX; i++)
 		g_limited_idx_array[i] = g_segment_max_opp_idx;
+#ifdef CONFIG_POX_OVERCLOCK
+	g_limited_idx_array[IDX_POX_LIMITED] = g_pox_stock_top_idx;
+	__mt_gpufreq_update_max_limited_idx();
+#endif
 }
 
 /*

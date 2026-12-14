@@ -3158,7 +3158,7 @@ static ssize_t tscpu_atm_cpu_min_opp_write
 
 		if (g_c_min_opp.min_CPU_power_from_opp[atm_id] == -1) {
 			g_c_min_opp.mode[atm_id] = 0;
-			tscpu_printk("Error: When transfer a CPU opp to a power budget\n");
+			pr_warn_ratelimited("CPU OPP could not be converted to a thermal power budget\n");
 			goto BAD_ARG;
 		}
 
@@ -3174,7 +3174,7 @@ static ssize_t tscpu_atm_cpu_min_opp_write
 	} else if (sscanf(desc, "%19s %d", cmd, &arg) == 2) {
 		if ((strncmp(cmd, "chmod", 5) == 0)) {
 			if (arg != 1 && arg != 2) {
-				tscpu_printk("Bad arg: mode should only be 1 and 2\n");
+				pr_warn_ratelimited("Adaptive thermal mode must be 1 or 2\n");
 				goto BAD_ARG;
 			}
 
@@ -3908,7 +3908,7 @@ static int __init mtk_cooler_atm_init(void)
 
 #endif
 	if (err) {
-		tscpu_printk("%s fail\n", __func__);
+		pr_err("%s failed: %d\n", __func__, err);
 		return err;
 	}
 	tscpu_cooler_create_fs();
@@ -3931,7 +3931,7 @@ static int __init mtk_cooler_atm_init(void)
 
 	if (IS_ERR(krtatm_thread_handle)) {
 		krtatm_thread_handle = NULL;
-		tscpu_printk("%s krtatm creation fails\n", __func__);
+		pr_err("%s: failed to create krtatm thread\n", __func__);
 	} else
 		wake_up_process(krtatm_thread_handle);
 #endif

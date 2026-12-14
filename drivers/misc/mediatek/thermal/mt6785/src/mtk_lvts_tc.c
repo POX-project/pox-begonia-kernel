@@ -303,7 +303,7 @@ unsigned int dev_reg_idx, unsigned int tc_num)
 		cnt++;
 
 		if (cnt == 100) {
-			lvts_printk("Error: DEVICE_ACCESS_START didn't ready\n");
+			pr_err_ratelimited("Error: DEVICE_ACCESS_START didn't ready\n");
 			break;
 		}
 		udelay(2);
@@ -345,7 +345,7 @@ static void lvts_device_check_counting_status(unsigned int tc_num)
 		cnt++;
 
 		if (cnt == 100) {
-			lvts_printk("Error: DEVICE_SENSING_STATUS didn't ready\n");
+			pr_err_ratelimited("Error: DEVICE_SENSING_STATUS didn't ready\n");
 			break;
 		}
 		udelay(2);
@@ -367,7 +367,7 @@ static void lvts_device_check_read_write_status(unsigned int tc_num)
 		cnt++;
 
 		if (cnt == 100) {
-			lvts_printk("Error: DEVICE_ACCESS_START didn't ready\n");
+			pr_err_ratelimited("Error: DEVICE_ACCESS_START didn't ready\n");
 			break;
 		}
 		udelay(2);
@@ -635,7 +635,7 @@ void read_device_reg_when_error(void)
 				cnt++;
 
 				if (cnt == 100) {
-					lvts_printk("Error: DEVICE_ACCESS_START didn't ready\n");
+					pr_err_ratelimited("Error: DEVICE_ACCESS_START didn't ready\n");
 					break;
 				}
 				udelay(2);
@@ -740,7 +740,7 @@ void lvts_device_identification(void)
 		/*  Check LVTS device ID */
 		data = (readl(LVTS_ID_0 + offset) & _BITMASK_(7:0));
 		if (data != (0x81 + tc_num))
-			lvts_printk("LVTS_TC_%d, Device ID should be 0x%x, but 0x%x\n",
+			pr_err("LVTS_TC_%d, Device ID should be 0x%x, but 0x%x\n",
 				tc_num, (0x81 + tc_num), data);
 	}
 }
@@ -1056,7 +1056,7 @@ static void lvts_interrupt_handler(unsigned int tc_num)
 	}
 
 	if (ret & THERMAL_PROTECTION_STAGE_3)
-		lvts_printk("[Thermal IRQ]: Thermal protection stage 3 interrupt triggered, Thermal HW reboot\n");
+		pr_emerg("[Thermal IRQ]: Thermal protection stage 3 interrupt triggered, Thermal HW reboot\n");
 }
 
 irqreturn_t lvts_tscpu_thermal_all_tc_interrupt_handler(int irq, void *dev_id)
@@ -1153,12 +1153,10 @@ int temperature, int temperature2, unsigned int tc_num)
 		lvts_tscpu_g_tc[tc_num].ts_number){
 		d_index = lvts_tscpu_g_tc[tc_num].dominator_ts_idx;
 	} else {
-		lvts_printk("Error: LVTS TC%d, dominator_ts_idx = %d should smaller than ts_number = %d\n",
+		pr_warn_once("LVTS TC%d: dominator_ts_idx=%d should be smaller than ts_number=%d; using sensor point 0\n",
 			tc_num,
 			lvts_tscpu_g_tc[tc_num].dominator_ts_idx,
 			lvts_tscpu_g_tc[tc_num].ts_number);
-
-		lvts_printk("Use the sensor point 0 as the dominated sensor\n");
 		d_index = 0;
 	}
 
@@ -1559,7 +1557,7 @@ void lvts_enable_all_sensing_points(void)
 					offset + LVTSMONCTL0_0);
 			break;
 		default:
-			lvts_printk("Error at %s\n", __func__);
+			pr_err_once("Invalid thermal sensor count in %s\n", __func__);
 			break;
 		}
 	}

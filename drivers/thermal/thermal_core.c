@@ -1304,6 +1304,29 @@ cpu_limits_show(struct device *dev,
        return 0;
 }
 
+#ifdef CONFIG_POX_OVERCLOCK
+/*
+ * Xiaomi's thermal daemon holds the big cores as low as 835 MHz on skin
+ * temperature. While the user overclocks, its caps are remembered but not
+ * applied. The chip's own thermal throttling is not touched.
+ */
+static DEFINE_MUTEX(pox_skin_lock);
+static int pox_skin_cap[2] = { -1, -1 };
+static bool pox_skin_lifted;
+
+void pox_thermal_lift_skin_cap(bool lift)
+{
+	int i;
+
+	mutex_lock(&pox_skin_lock);
+	pox_skin_lifted = lift;
+	for (i = 0; i < 2; i++)
+		mt_ppm_sysboost_set_freq_limit(BOOST_BY_XM_THERMAL, i, -1,
+					       lift ? -1 : pox_skin_cap[i]);
+	mutex_unlock(&pox_skin_lock);
+}
+#endif
+
 static ssize_t
 cpu_limits_store(struct device *dev,
 				struct device_attribute *attr, const char *buf, size_t len)
@@ -1320,7 +1343,16 @@ cpu_limits_store(struct device *dev,
 	else
 		cpu = 1;
 
+#ifdef CONFIG_POX_OVERCLOCK
+	mutex_lock(&pox_skin_lock);
+	pox_skin_cap[cpu] = max;
+	if (!pox_skin_lifted)
+		mt_ppm_sysboost_set_freq_limit(BOOST_BY_XM_THERMAL, cpu, -1,
+					       max);
+	mutex_unlock(&pox_skin_lock);
+#else
 	mt_ppm_sysboost_set_freq_limit(BOOST_BY_XM_THERMAL, cpu, -1, max);
+#endif
 
 	return len;
 }

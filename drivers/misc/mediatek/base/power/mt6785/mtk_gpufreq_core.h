@@ -328,6 +328,10 @@ enum g_limited_idx_enum {
 	IDX_BATT_PERCENT_LIMITED,
 	IDX_BATT_OC_LIMITED,
 	IDX_PBM_LIMITED,
+#ifdef CONFIG_POX_OVERCLOCK
+	/* Holds the GPU at its stock top clock while overclock is off. */
+	IDX_POX_LIMITED,
+#endif
 	NUMBER_OF_LIMITED_IDX,
 };
 

@@ -748,7 +748,7 @@ static void check_lvts_error(enum thermal_sensor mcu_index,
 		return;
 
 	if (temp > LVTS_ERROR_THRESHOLD) {
-		tscpu_printk("[LVTS_ERROR] %s:%d and %s:%d error: |%d| > %d\n",
+		pr_err_ratelimited("[LVTS_ERROR] %s:%d and %s:%d error: |%d| > %d\n",
 			mcu_s_array[mcu_index],
 			tscpu_ts_temp[mcu_index],
 			mcu_s_array[lvts_index],
@@ -989,13 +989,13 @@ int get_io_reg_base(void)
 
 	if (!thermal_irq_number) {
 		/*TODO: need check "irq number"*/
-		tscpu_printk("[THERM_CTRL] get irqnr failed=%d\n",
+		pr_err("[THERM_CTRL] get irqnr failed=%d\n",
 				thermal_irq_number);
 		return 0;
 	}
 
 	if (of_property_read_u32_index(node, "reg", 1, &thermal_phy_base)) {
-		tscpu_printk("[THERM_CTRL] config error thermal_phy_base\n");
+		pr_err("[THERM_CTRL] config error thermal_phy_base\n");
 		return 0;
 	}
 

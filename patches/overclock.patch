@@ -1,0 +1,889 @@
+diff -ruN a/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_opp_pv_table.h b/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_opp_pv_table.h
+--- a/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_opp_pv_table.h	2026-12-14 03:37:55.891514719 +0100
++++ b/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_opp_pv_table.h	2026-12-14 03:37:55.893445532 +0100
+@@ -20,45 +20,41 @@
+ static unsigned int FY_6785Tbl[NR_FREQ * NR_MT_CPU_DVFS][ARRAY_COL_SIZE] = {
+ 	/* Freq, Vproc, post_div, clk_div */
+ 	/* LL */
++	{ 2300, 127, 1, 1 },
++	{ 2250, 127, 1, 1 },
++	{ 2200, 122, 1, 1 },
++	{ 2100, 114, 1, 1 },
+ 	{ 2000, 101, 1, 1 },
+ 	{ 1933, 97, 1, 1 },
+ 	{ 1866, 93, 1, 1 },
+ 	{ 1800, 88, 1, 1 },
+ 	{ 1733, 84, 1, 1 },
+ 	{ 1666, 80, 2, 1 },
+-	{ 1618, 76, 2, 1 },
+ 	{ 1500, 73, 2, 1 },
+-	{ 1375, 68, 2, 1 },
+ 	{ 1275, 64, 2, 1 },
+-	{ 1175, 60, 2, 1 },
+ 	{ 1075, 56, 2, 1 },
+-	{ 975, 52, 2, 1 },
+ 	{ 875, 48, 2, 1 },
+ 	{ 774, 44, 4, 1 },
+ 	{ 500, 32, 4, 1 },
+ 
+-
+-
+ 	/* L */
++	{ 2500, 127, 1, 1 },
++	{ 2400, 127, 1, 1 },
++	{ 2300, 127, 1, 1 },
++	{ 2200, 121, 1, 1 },
++	{ 2150, 118, 1, 1 },
+ 	{ 2002, 112, 1, 1 },
+ 	{ 1955, 109, 1, 1 },
+ 	{ 1907, 105, 1, 1 },
+ 	{ 1860, 102, 1, 1 },
+ 	{ 1796, 98, 1, 1 },
+-	{ 1733, 93, 1, 1 },
+-	{ 1670, 89, 1, 1 },
+ 	{ 1530, 82, 2, 1 },
+-	{ 1419, 76, 2, 1 },
+ 	{ 1308, 71, 2, 1 },
+ 	{ 1169, 64, 2, 1 },
+ 	{ 1085, 60, 2, 1 },
+-	{ 1002, 55, 2, 1 },
+-	{ 919, 51, 2, 1 },
+ 	{ 835, 47, 2, 1 },
+ 	{ 774, 44, 4, 1 },
+ 
+-
+-
+ 	/* CCI */
+ 	{ 1400, 101, 2, 1 },
+ 	{ 1330, 95, 2, 1 },
+@@ -76,51 +72,46 @@
+ 	{ 612, 47, 4, 1 },
+ 	{ 560, 44, 4, 1 },
+ 	{ 500, 32, 4, 1 },
+-
+ };
+ 
+ static unsigned int FY_6785TTbl[NR_FREQ * NR_MT_CPU_DVFS][ARRAY_COL_SIZE] = {
+ 	/* Freq, Vproc, post_div, clk_div */
+ 	/* LL */
++	{ 2300, 127, 1, 1 },
++	{ 2250, 127, 1, 1 },
++	{ 2200, 122, 1, 1 },
++	{ 2100, 114, 1, 1 },
+ 	{ 2000, 101, 1, 1 },
+ 	{ 1933, 97, 1, 1 },
+ 	{ 1866, 93, 1, 1 },
+ 	{ 1800, 88, 1, 1 },
+ 	{ 1733, 84, 1, 1 },
+ 	{ 1666, 80, 2, 1 },
+-	{ 1618, 76, 2, 1 },
+ 	{ 1500, 73, 2, 1 },
+-	{ 1375, 68, 2, 1 },
+ 	{ 1275, 64, 2, 1 },
+-	{ 1175, 60, 2, 1 },
+ 	{ 1075, 56, 2, 1 },
+-	{ 975, 52, 2, 1 },
+ 	{ 875, 48, 2, 1 },
+ 	{ 774, 44, 4, 1 },
+ 	{ 500, 32, 4, 1 },
+ 
+-
+-
+ 	/* L */
++	{ 2500, 127, 1, 1 },
++	{ 2400, 127, 1, 1 },
++	{ 2300, 127, 1, 1 },
++	{ 2200, 121, 1, 1 },
++	{ 2150, 118, 1, 1 },
+ 	{ 2050, 115, 1, 1 },
+ 	{ 1986, 111, 1, 1 },
+ 	{ 1923, 106, 1, 1 },
+ 	{ 1860, 102, 1, 1 },
+ 	{ 1796, 98, 1, 1 },
+-	{ 1733, 93, 1, 1 },
+-	{ 1670, 89, 1, 1 },
+ 	{ 1530, 82, 2, 1 },
+-	{ 1419, 76, 2, 1 },
+ 	{ 1308, 71, 2, 1 },
+ 	{ 1169, 64, 2, 1 },
+ 	{ 1085, 60, 2, 1 },
+-	{ 1002, 55, 2, 1 },
+-	{ 919, 51, 2, 1 },
+ 	{ 835, 47, 2, 1 },
+ 	{ 774, 44, 4, 1 },
+ 
+-
+-
+ 	/* CCI */
+ 	{ 1400, 101, 2, 1 },
+ 	{ 1330, 95, 2, 1 },
+@@ -138,8 +129,6 @@
+ 	{ 612, 47, 4, 1 },
+ 	{ 560, 44, 4, 1 },
+ 	{ 500, 32, 4, 1 },
+-
+-
+ };
+ 
+ static unsigned int FY_6783Tbl[NR_FREQ * NR_MT_CPU_DVFS][ARRAY_COL_SIZE] = {
+diff -ruN a/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_opp_table.h b/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_opp_table.h
+--- a/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_opp_table.h	2026-12-14 03:37:55.891453297 +0100
++++ b/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_opp_table.h	2026-12-14 03:37:55.893404849 +0100
+@@ -16,38 +16,38 @@
+ 
+ /* 6785 */
+ /* for DVFS OPP table L */
+-#define CPU_DVFS_FREQ0_LL_6785          2000000         /* KHz */
+-#define CPU_DVFS_FREQ1_LL_6785          1933000         /* KHz */
+-#define CPU_DVFS_FREQ2_LL_6785		1866000		/* KHz */
+-#define CPU_DVFS_FREQ3_LL_6785		1800000		/* KHz */
+-#define CPU_DVFS_FREQ4_LL_6785		1733000		/* KHz */
+-#define CPU_DVFS_FREQ5_LL_6785		1666000		/* KHz */
+-#define CPU_DVFS_FREQ6_LL_6785		1618000		/* KHz */
+-#define CPU_DVFS_FREQ7_LL_6785		1500000		/* KHz */
+-#define CPU_DVFS_FREQ8_LL_6785		1375000		/* KHz */
+-#define CPU_DVFS_FREQ9_LL_6785		1275000		/* KHz */
+-#define CPU_DVFS_FREQ10_LL_6785		1175000		/* KHz */
+-#define CPU_DVFS_FREQ11_LL_6785		1075000		/* KHz */
+-#define CPU_DVFS_FREQ12_LL_6785		975000		/* KHz */
++#define CPU_DVFS_FREQ0_LL_6785          2300000         /* KHz */
++#define CPU_DVFS_FREQ1_LL_6785          2250000         /* KHz */
++#define CPU_DVFS_FREQ2_LL_6785		2200000		/* KHz */
++#define CPU_DVFS_FREQ3_LL_6785		2100000		/* KHz */
++#define CPU_DVFS_FREQ4_LL_6785		2000000		/* KHz */
++#define CPU_DVFS_FREQ5_LL_6785		1933000		/* KHz */
++#define CPU_DVFS_FREQ6_LL_6785		1866000		/* KHz */
++#define CPU_DVFS_FREQ7_LL_6785		1800000		/* KHz */
++#define CPU_DVFS_FREQ8_LL_6785		1733000		/* KHz */
++#define CPU_DVFS_FREQ9_LL_6785		1666000		/* KHz */
++#define CPU_DVFS_FREQ10_LL_6785		1500000		/* KHz */
++#define CPU_DVFS_FREQ11_LL_6785		1275000		/* KHz */
++#define CPU_DVFS_FREQ12_LL_6785		1075000		/* KHz */
+ #define CPU_DVFS_FREQ13_LL_6785		875000		/* KHz */
+ #define CPU_DVFS_FREQ14_LL_6785		774000		/* KHz */
+ #define CPU_DVFS_FREQ15_LL_6785		500000		/* KHz */
+ 
+ /* for DVFS OPP table B */
+-#define CPU_DVFS_FREQ0_L_6785		2002000		/* KHz */
+-#define CPU_DVFS_FREQ1_L_6785		1955000		/* KHz */
+-#define CPU_DVFS_FREQ2_L_6785		1907000		/* KHz */
+-#define CPU_DVFS_FREQ3_L_6785		1860000		/* KHz */
+-#define CPU_DVFS_FREQ4_L_6785		1796000		/* KHz */
+-#define CPU_DVFS_FREQ5_L_6785		1733000		/* KHz */
+-#define CPU_DVFS_FREQ6_L_6785		1670000		/* KHz */
+-#define CPU_DVFS_FREQ7_L_6785		1530000		/* KHz */
+-#define CPU_DVFS_FREQ8_L_6785		1419000		/* KHz */
+-#define CPU_DVFS_FREQ9_L_6785		1308000		/* KHz */
+-#define CPU_DVFS_FREQ10_L_6785		1169000		/* KHz */
+-#define CPU_DVFS_FREQ11_L_6785		1085000		/* KHz */
+-#define CPU_DVFS_FREQ12_L_6785		1002000		/* KHz */
+-#define CPU_DVFS_FREQ13_L_6785		919000		/* KHz */
++#define CPU_DVFS_FREQ0_L_6785		2500000		/* KHz */
++#define CPU_DVFS_FREQ1_L_6785		2400000		/* KHz */
++#define CPU_DVFS_FREQ2_L_6785		2300000		/* KHz */
++#define CPU_DVFS_FREQ3_L_6785		2200000		/* KHz */
++#define CPU_DVFS_FREQ4_L_6785		2150000		/* KHz */
++#define CPU_DVFS_FREQ5_L_6785		2002000		/* KHz */
++#define CPU_DVFS_FREQ6_L_6785		1955000		/* KHz */
++#define CPU_DVFS_FREQ7_L_6785		1907000		/* KHz */
++#define CPU_DVFS_FREQ8_L_6785		1860000		/* KHz */
++#define CPU_DVFS_FREQ9_L_6785		1796000		/* KHz */
++#define CPU_DVFS_FREQ10_L_6785		1530000		/* KHz */
++#define CPU_DVFS_FREQ11_L_6785		1308000		/* KHz */
++#define CPU_DVFS_FREQ12_L_6785		1169000		/* KHz */
++#define CPU_DVFS_FREQ13_L_6785		1085000		/* KHz */
+ #define CPU_DVFS_FREQ14_L_6785		835000		/* KHz */
+ #define CPU_DVFS_FREQ15_L_6785		774000		/* KHz */
+ 
+@@ -70,38 +70,38 @@
+ #define CPU_DVFS_FREQ15_CCI_6785	500000		/* KHz */
+ 
+ /* for DVFS OPP table L */
+-#define CPU_DVFS_VOLT0_VPROC1_6785	103125		/* 10uV */
+-#define CPU_DVFS_VOLT1_VPROC1_6785	100625		/* 10uV */
+-#define CPU_DVFS_VOLT2_VPROC1_6785	 98125		/* 10uV */
+-#define CPU_DVFS_VOLT3_VPROC1_6785	 95000		/* 10uV */
+-#define CPU_DVFS_VOLT4_VPROC1_6785	 92500		/* 10uV */
+-#define CPU_DVFS_VOLT5_VPROC1_6785	 90000		/* 10uV */
+-#define CPU_DVFS_VOLT6_VPROC1_6785	 87500		/* 10uV */
+-#define CPU_DVFS_VOLT7_VPROC1_6785	 85625		/* 10uV */
+-#define CPU_DVFS_VOLT8_VPROC1_6785	 82500		/* 10uV */
+-#define CPU_DVFS_VOLT9_VPROC1_6785	 80000		/* 10uV */
+-#define CPU_DVFS_VOLT10_VPROC1_6785	 77500		/* 10uV */
+-#define CPU_DVFS_VOLT11_VPROC1_6785	 75000		/* 10uV */
+-#define CPU_DVFS_VOLT12_VPROC1_6785	 72500		/* 10uV */
++#define CPU_DVFS_VOLT0_VPROC1_6785	119375		/* 10uV */
++#define CPU_DVFS_VOLT1_VPROC1_6785	119375		/* 10uV */
++#define CPU_DVFS_VOLT2_VPROC1_6785	 116250		/* 10uV */
++#define CPU_DVFS_VOLT3_VPROC1_6785	 111250		/* 10uV */
++#define CPU_DVFS_VOLT4_VPROC1_6785	 103125		/* 10uV */
++#define CPU_DVFS_VOLT5_VPROC1_6785	 100625		/* 10uV */
++#define CPU_DVFS_VOLT6_VPROC1_6785	 98125		/* 10uV */
++#define CPU_DVFS_VOLT7_VPROC1_6785	 95000		/* 10uV */
++#define CPU_DVFS_VOLT8_VPROC1_6785	 92500		/* 10uV */
++#define CPU_DVFS_VOLT9_VPROC1_6785	 90000		/* 10uV */
++#define CPU_DVFS_VOLT10_VPROC1_6785	 85625		/* 10uV */
++#define CPU_DVFS_VOLT11_VPROC1_6785	 80000		/* 10uV */
++#define CPU_DVFS_VOLT12_VPROC1_6785	 75000		/* 10uV */
+ #define CPU_DVFS_VOLT13_VPROC1_6785	 70000		/* 10uV */
+ #define CPU_DVFS_VOLT14_VPROC1_6785	 67500		/* 10uV */
+ #define CPU_DVFS_VOLT15_VPROC1_6785	 60000		/* 10uV */
+ 
+ /* for DVFS OPP table B */
+-#define CPU_DVFS_VOLT0_VPROC2_6785	110000		/* 10uV	*/
+-#define CPU_DVFS_VOLT1_VPROC2_6785	108125		/* 10uV	*/
+-#define CPU_DVFS_VOLT2_VPROC2_6785	105625		/* 10uV	*/
+-#define CPU_DVFS_VOLT3_VPROC2_6785	103750		/* 10uV	*/
+-#define CPU_DVFS_VOLT4_VPROC2_6785	101250		/* 10uV	*/
+-#define CPU_DVFS_VOLT5_VPROC2_6785	98125		/* 10uV	*/
+-#define CPU_DVFS_VOLT6_VPROC2_6785	95625		/* 10uV	*/
+-#define CPU_DVFS_VOLT7_VPROC2_6785	91250		/* 10uV	*/
+-#define CPU_DVFS_VOLT8_VPROC2_6785	87500		/* 10uV	*/
+-#define CPU_DVFS_VOLT9_VPROC2_6785	84375		/* 10uV	*/
+-#define CPU_DVFS_VOLT10_VPROC2_6785	80000		/* 10uV	*/
+-#define CPU_DVFS_VOLT11_VPROC2_6785	77500		/* 10uV	*/
+-#define CPU_DVFS_VOLT12_VPROC2_6785	74375		/* 10uV	*/
+-#define CPU_DVFS_VOLT13_VPROC2_6785	71875		/* 10uV	*/
++#define CPU_DVFS_VOLT0_VPROC2_6785	119375		/* 10uV	*/
++#define CPU_DVFS_VOLT1_VPROC2_6785	119375		/* 10uV	*/
++#define CPU_DVFS_VOLT2_VPROC2_6785	119375		/* 10uV	*/
++#define CPU_DVFS_VOLT3_VPROC2_6785	115625		/* 10uV	*/
++#define CPU_DVFS_VOLT4_VPROC2_6785	113750		/* 10uV	*/
++#define CPU_DVFS_VOLT5_VPROC2_6785	110000		/* 10uV	*/
++#define CPU_DVFS_VOLT6_VPROC2_6785	108125		/* 10uV	*/
++#define CPU_DVFS_VOLT7_VPROC2_6785	105625		/* 10uV	*/
++#define CPU_DVFS_VOLT8_VPROC2_6785	103750		/* 10uV	*/
++#define CPU_DVFS_VOLT9_VPROC2_6785	101250		/* 10uV	*/
++#define CPU_DVFS_VOLT10_VPROC2_6785	91250		/* 10uV	*/
++#define CPU_DVFS_VOLT11_VPROC2_6785	84375		/* 10uV	*/
++#define CPU_DVFS_VOLT12_VPROC2_6785	80000		/* 10uV	*/
++#define CPU_DVFS_VOLT13_VPROC2_6785	77500		/* 10uV	*/
+ #define CPU_DVFS_VOLT14_VPROC2_6785	69375		/* 10uV	*/
+ #define CPU_DVFS_VOLT15_VPROC2_6785	67500		/* 10uV	*/
+ 
+@@ -125,38 +125,38 @@
+ 
+ /* 6785T */
+ /* for DVFS OPP table L */
+-#define CPU_DVFS_FREQ0_LL_6785T		2000000		/* KHz */
+-#define CPU_DVFS_FREQ1_LL_6785T		1933000		/* KHz */
+-#define CPU_DVFS_FREQ2_LL_6785T		1866000		/* KHz */
+-#define CPU_DVFS_FREQ3_LL_6785T		1800000		/* KHz */
+-#define CPU_DVFS_FREQ4_LL_6785T		1733000		/* KHz */
+-#define CPU_DVFS_FREQ5_LL_6785T		1666000		/* KHz */
+-#define CPU_DVFS_FREQ6_LL_6785T		1618000		/* KHz */
+-#define CPU_DVFS_FREQ7_LL_6785T		1500000		/* KHz */
+-#define CPU_DVFS_FREQ8_LL_6785T		1375000		/* KHz */
+-#define CPU_DVFS_FREQ9_LL_6785T		1275000		/* KHz */
+-#define CPU_DVFS_FREQ10_LL_6785T	1175000		/* KHz */
+-#define CPU_DVFS_FREQ11_LL_6785T	1075000		/* KHz */
+-#define CPU_DVFS_FREQ12_LL_6785T	975000		/* KHz */
++#define CPU_DVFS_FREQ0_LL_6785T		2300000		/* KHz */
++#define CPU_DVFS_FREQ1_LL_6785T		2250000		/* KHz */
++#define CPU_DVFS_FREQ2_LL_6785T		2200000		/* KHz */
++#define CPU_DVFS_FREQ3_LL_6785T		2100000		/* KHz */
++#define CPU_DVFS_FREQ4_LL_6785T		2000000		/* KHz */
++#define CPU_DVFS_FREQ5_LL_6785T		1933000		/* KHz */
++#define CPU_DVFS_FREQ6_LL_6785T		1866000		/* KHz */
++#define CPU_DVFS_FREQ7_LL_6785T		1800000		/* KHz */
++#define CPU_DVFS_FREQ8_LL_6785T		1733000		/* KHz */
++#define CPU_DVFS_FREQ9_LL_6785T		1666000		/* KHz */
++#define CPU_DVFS_FREQ10_LL_6785T	1500000		/* KHz */
++#define CPU_DVFS_FREQ11_LL_6785T	1275000		/* KHz */
++#define CPU_DVFS_FREQ12_LL_6785T	1075000		/* KHz */
+ #define CPU_DVFS_FREQ13_LL_6785T	875000		/* KHz */
+ #define CPU_DVFS_FREQ14_LL_6785T	774000		/* KHz */
+ #define CPU_DVFS_FREQ15_LL_6785T	500000		/* KHz */
+ 
+ /* for DVFS OPP table B */
+-#define CPU_DVFS_FREQ0_L_6785T		2050000		/* KHz */
+-#define CPU_DVFS_FREQ1_L_6785T		1986000		/* KHz */
+-#define CPU_DVFS_FREQ2_L_6785T		1923000		/* KHz */
+-#define CPU_DVFS_FREQ3_L_6785T		1860000		/* KHz */
+-#define CPU_DVFS_FREQ4_L_6785T		1796000		/* KHz */
+-#define CPU_DVFS_FREQ5_L_6785T		1733000		/* KHz */
+-#define CPU_DVFS_FREQ6_L_6785T		1670000		/* KHz */
+-#define CPU_DVFS_FREQ7_L_6785T		1530000		/* KHz */
+-#define CPU_DVFS_FREQ8_L_6785T		1419000		/* KHz */
+-#define CPU_DVFS_FREQ9_L_6785T		1308000		/* KHz */
+-#define CPU_DVFS_FREQ10_L_6785T		1169000		/* KHz */
+-#define CPU_DVFS_FREQ11_L_6785T		1085000		/* KHz */
+-#define CPU_DVFS_FREQ12_L_6785T		1002000		/* KHz */
+-#define CPU_DVFS_FREQ13_L_6785T		919000		/* KHz */
++#define CPU_DVFS_FREQ0_L_6785T		2500000		/* KHz */
++#define CPU_DVFS_FREQ1_L_6785T		2400000		/* KHz */
++#define CPU_DVFS_FREQ2_L_6785T		2300000		/* KHz */
++#define CPU_DVFS_FREQ3_L_6785T		2200000		/* KHz */
++#define CPU_DVFS_FREQ4_L_6785T		2150000		/* KHz */
++#define CPU_DVFS_FREQ5_L_6785T		2050000		/* KHz */
++#define CPU_DVFS_FREQ6_L_6785T		1986000		/* KHz */
++#define CPU_DVFS_FREQ7_L_6785T		1923000		/* KHz */
++#define CPU_DVFS_FREQ8_L_6785T		1860000		/* KHz */
++#define CPU_DVFS_FREQ9_L_6785T		1796000		/* KHz */
++#define CPU_DVFS_FREQ10_L_6785T		1530000		/* KHz */
++#define CPU_DVFS_FREQ11_L_6785T		1308000		/* KHz */
++#define CPU_DVFS_FREQ12_L_6785T		1169000		/* KHz */
++#define CPU_DVFS_FREQ13_L_6785T		1085000		/* KHz */
+ #define CPU_DVFS_FREQ14_L_6785T		835000		/* KHz */
+ #define CPU_DVFS_FREQ15_L_6785T		774000		/* KHz */
+ 
+@@ -179,38 +179,38 @@
+ #define CPU_DVFS_FREQ15_CCI_6785T	500000		/* KHz */
+ 
+ /* for DVFS OPP table L */
+-#define CPU_DVFS_VOLT0_VPROC1_6785T	103125		/* 10uV */
+-#define CPU_DVFS_VOLT1_VPROC1_6785T	100625		/* 10uV */
+-#define CPU_DVFS_VOLT2_VPROC1_6785T	 98125		/* 10uV */
+-#define CPU_DVFS_VOLT3_VPROC1_6785T	 95000		/* 10uV */
+-#define CPU_DVFS_VOLT4_VPROC1_6785T	 92500		/* 10uV */
+-#define CPU_DVFS_VOLT5_VPROC1_6785T	 90000		/* 10uV */
+-#define CPU_DVFS_VOLT6_VPROC1_6785T	 87500		/* 10uV */
+-#define CPU_DVFS_VOLT7_VPROC1_6785T	 85625		/* 10uV */
+-#define CPU_DVFS_VOLT8_VPROC1_6785T	 82500		/* 10uV */
+-#define CPU_DVFS_VOLT9_VPROC1_6785T	 80000		/* 10uV */
+-#define CPU_DVFS_VOLT10_VPROC1_6785T     77500          /* 10uV */
+-#define CPU_DVFS_VOLT11_VPROC1_6785T     75000		/* 10uV */
+-#define CPU_DVFS_VOLT12_VPROC1_6785T     72500          /* 10uV */
++#define CPU_DVFS_VOLT0_VPROC1_6785T	119375		/* 10uV */
++#define CPU_DVFS_VOLT1_VPROC1_6785T	119375		/* 10uV */
++#define CPU_DVFS_VOLT2_VPROC1_6785T	 116250		/* 10uV */
++#define CPU_DVFS_VOLT3_VPROC1_6785T	 111250		/* 10uV */
++#define CPU_DVFS_VOLT4_VPROC1_6785T	 103125		/* 10uV */
++#define CPU_DVFS_VOLT5_VPROC1_6785T	 100625		/* 10uV */
++#define CPU_DVFS_VOLT6_VPROC1_6785T	 98125		/* 10uV */
++#define CPU_DVFS_VOLT7_VPROC1_6785T	 95000		/* 10uV */
++#define CPU_DVFS_VOLT8_VPROC1_6785T	 92500		/* 10uV */
++#define CPU_DVFS_VOLT9_VPROC1_6785T	 90000		/* 10uV */
++#define CPU_DVFS_VOLT10_VPROC1_6785T     85625          /* 10uV */
++#define CPU_DVFS_VOLT11_VPROC1_6785T     80000		/* 10uV */
++#define CPU_DVFS_VOLT12_VPROC1_6785T     75000          /* 10uV */
+ #define CPU_DVFS_VOLT13_VPROC1_6785T     70000          /* 10uV */
+ #define CPU_DVFS_VOLT14_VPROC1_6785T     67500          /* 10uV */
+ #define CPU_DVFS_VOLT15_VPROC1_6785T     60000          /* 10uV */
+ 
+ /* for DVFS OPP table B */
+-#define CPU_DVFS_VOLT0_VPROC2_6785T	 111875		/* 10uV */
+-#define CPU_DVFS_VOLT1_VPROC2_6785T	 109375		/* 10uV */
+-#define CPU_DVFS_VOLT2_VPROC2_6785T	 106250     /* 10uV */
+-#define CPU_DVFS_VOLT3_VPROC2_6785T	 103750		/* 10uV */
+-#define CPU_DVFS_VOLT4_VPROC2_6785T	 101250		/* 10uV */
+-#define CPU_DVFS_VOLT5_VPROC2_6785T	 98125		/* 10uV */
+-#define CPU_DVFS_VOLT6_VPROC2_6785T	 95625		/* 10uV */
+-#define CPU_DVFS_VOLT7_VPROC2_6785T	 91250		/* 10uV */
+-#define CPU_DVFS_VOLT8_VPROC2_6785T	 87500		/* 10uV */
+-#define CPU_DVFS_VOLT9_VPROC2_6785T	 84375		/* 10uV */
+-#define CPU_DVFS_VOLT10_VPROC2_6785T     80000          /* 10uV */
+-#define CPU_DVFS_VOLT11_VPROC2_6785T     77500          /* 10uV */
+-#define CPU_DVFS_VOLT12_VPROC2_6785T     74375          /* 10uV */
+-#define CPU_DVFS_VOLT13_VPROC2_6785T     71875          /* 10uV */
++#define CPU_DVFS_VOLT0_VPROC2_6785T	 119375		/* 10uV */
++#define CPU_DVFS_VOLT1_VPROC2_6785T	 119375		/* 10uV */
++#define CPU_DVFS_VOLT2_VPROC2_6785T	 119375     /* 10uV */
++#define CPU_DVFS_VOLT3_VPROC2_6785T	 115625		/* 10uV */
++#define CPU_DVFS_VOLT4_VPROC2_6785T	 113750		/* 10uV */
++#define CPU_DVFS_VOLT5_VPROC2_6785T	 111875		/* 10uV */
++#define CPU_DVFS_VOLT6_VPROC2_6785T	 109375		/* 10uV */
++#define CPU_DVFS_VOLT7_VPROC2_6785T	 106250		/* 10uV */
++#define CPU_DVFS_VOLT8_VPROC2_6785T	 103750		/* 10uV */
++#define CPU_DVFS_VOLT9_VPROC2_6785T	 101250		/* 10uV */
++#define CPU_DVFS_VOLT10_VPROC2_6785T     91250          /* 10uV */
++#define CPU_DVFS_VOLT11_VPROC2_6785T     84375          /* 10uV */
++#define CPU_DVFS_VOLT12_VPROC2_6785T     80000          /* 10uV */
++#define CPU_DVFS_VOLT13_VPROC2_6785T     77500          /* 10uV */
+ #define CPU_DVFS_VOLT14_VPROC2_6785T     69375          /* 10uV */
+ #define CPU_DVFS_VOLT15_VPROC2_6785T     67500          /* 10uV */
+ 
+@@ -426,16 +426,15 @@
+ 
+ /* 16 steps OPP table */
+ static struct mt_cpu_freq_method opp_tbl_method_LL_6785[] = {	/* 6785 */
+-	/* POS,	CLK */
+ 	FP(1,	1),
+ 	FP(1,	1),
+ 	FP(1,	1),
+ 	FP(1,	1),
+ 	FP(1,	1),
+-	FP(2,	1),
+-	FP(2,	1),
+-	FP(2,	1),
+-	FP(2,	1),
++	FP(1,	1),
++	FP(1,	1),
++	FP(1,	1),
++	FP(1,	1),
+ 	FP(2,	1),
+ 	FP(2,	1),
+ 	FP(2,	1),
+@@ -446,7 +445,6 @@
+ };
+ 
+ static struct mt_cpu_freq_method opp_tbl_method_L_6785[] = {	/* 6785 */
+-	/* POS,	CLK */
+ 	FP(1,	1),
+ 	FP(1,	1),
+ 	FP(1,	1),
+@@ -454,9 +452,9 @@
+ 	FP(1,	1),
+ 	FP(1,	1),
+ 	FP(1,	1),
+-	FP(2,	1),
+-	FP(2,	1),
+-	FP(2,	1),
++	FP(1,	1),
++	FP(1,	1),
++	FP(1,	1),
+ 	FP(2,	1),
+ 	FP(2,	1),
+ 	FP(2,	1),
+@@ -486,16 +484,15 @@
+ };
+ 
+ static struct mt_cpu_freq_method opp_tbl_method_LL_6785T[] = {	/* 6785T */
+-	/* POS,	CLK */
+ 	FP(1,	1),
+ 	FP(1,	1),
+ 	FP(1,	1),
+ 	FP(1,	1),
+ 	FP(1,	1),
+-	FP(2,	1),
+-	FP(2,	1),
+-	FP(2,	1),
+-	FP(2,	1),
++	FP(1,	1),
++	FP(1,	1),
++	FP(1,	1),
++	FP(1,	1),
+ 	FP(2,	1),
+ 	FP(2,	1),
+ 	FP(2,	1),
+@@ -506,7 +503,6 @@
+ };
+ 
+ static struct mt_cpu_freq_method opp_tbl_method_L_6785T[] = {	/* 6785T */
+-	/* POS,	CLK */
+ 	FP(1,	1),
+ 	FP(1,	1),
+ 	FP(1,	1),
+@@ -514,9 +510,9 @@
+ 	FP(1,	1),
+ 	FP(1,	1),
+ 	FP(1,	1),
+-	FP(2,	1),
+-	FP(2,	1),
+-	FP(2,	1),
++	FP(1,	1),
++	FP(1,	1),
++	FP(1,	1),
+ 	FP(2,	1),
+ 	FP(2,	1),
+ 	FP(2,	1),
+diff -ruN a/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_platform.h b/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_platform.h
+--- a/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_platform.h	2026-12-14 03:37:55.891547597 +0100
++++ b/drivers/misc/mediatek/base/power/cpufreq_v1/src/mach/mt6785/mtk_cpufreq_platform.h	2026-12-14 03:37:55.893477846 +0100
+@@ -47,9 +47,9 @@
+ #define NORMAL_DIFF_VRSAM_VPROC		10000
+ #define MAX_DIFF_VSRAM_VPROC		22500
+ #define MIN_VSRAM_VOLT			85000
+-#define MAX_VSRAM_VOLT			112000
++#define MAX_VSRAM_VOLT			119375
+ #define MIN_VPROC_VOLT			60000
+-#define MAX_VPROC_VOLT			112000
++#define MAX_VPROC_VOLT			119375
+ 
+ #define UP_SRATE	1000
+ #define DOWN_SRATE	750
+diff -ruN a/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem.c b/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem.c
+--- a/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem.c	2026-12-14 03:37:55.891786561 +0100
++++ b/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem.c	2026-12-14 03:37:55.893734943 +0100
+@@ -1786,6 +1786,16 @@
+ 					ndet->name);
+ 			break;
+ 		}
++#ifdef CONFIG_POX_OVERCLOCK
++		/*
++		 * The first OPPs of each CPU cluster are the added overclock
++		 * steps. They were not part of factory calibration, so they keep
++		 * their table voltage.
++		 */
++		if ((ndet->ctrl_id == EEM_CTRL_L && i < 4) ||
++		    (ndet->ctrl_id == EEM_CTRL_B && i < 5))
++			ndet->volt_tbl_pmic[i] = ndet->volt_tbl_orig[i];
++#endif
+ #if 0
+ 		eem_error("[%s].volt[%d]=0x%X, Ori[0x%x], pmic[%d]=0x%x(%d)\n",
+ 			det->name,
+diff -ruN a/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem_platform.c b/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem_platform.c
+--- a/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem_platform.c	2026-12-14 03:37:55.891755623 +0100
++++ b/drivers/misc/mediatek/base/power/eem_v2/mt6785/mtk_eem_platform.c	2026-12-14 03:37:55.893704543 +0100
+@@ -222,7 +222,8 @@
+ 		curfreq = mt_cpufreq_get_freq_by_idx
+ 			(cpudvfsindex, i);
+ 
+-		det->freq_tbl[i] = PERCENT(curfreq, det->max_freq_khz);
++		/* The overclock step is above the calibrated range: 100 at most. */
++		det->freq_tbl[i] = min(PERCENT(curfreq, det->max_freq_khz), 100);
+ #endif
+ #if 1
+ 		eem_debug("@@ %s freq_tbl[%d]=%d 0x%0x\n", det->name, i,
+@@ -334,6 +335,10 @@
+ 	FUNC_EXIT(FUNC_LV_HELP);
+ }
+ 
++#ifdef CONFIG_POX_OVERCLOCK
++extern unsigned int mt_gpufreq_pox_factory_khz(unsigned int idx);
++#endif
++
+ void get_freq_table_gpu(struct eem_det *det)
+ {
+ #ifdef CONFIG_MTK_GPU_SUPPORT
+@@ -348,8 +353,13 @@
+ #if DVT
+ 		det->freq_tbl[i] = dvtfreq[i];
+ #else
++#ifdef CONFIG_POX_OVERCLOCK
++		curfreq = mt_gpufreq_pox_factory_khz
++				(mt_gpufreq_get_ori_opp_idx(i));
++#else
+ 		curfreq = mt_gpufreq_get_freq_by_real_idx
+ 				(mt_gpufreq_get_ori_opp_idx(i));
++#endif
+ 		det->freq_tbl[i] = PERCENT(curfreq,
+ 					det->max_freq_khz);
+ #endif
+diff -ruN a/drivers/misc/mediatek/base/power/include/upower_v2/mtk_unified_power_data_mt6785.h b/drivers/misc/mediatek/base/power/include/upower_v2/mtk_unified_power_data_mt6785.h
+--- a/drivers/misc/mediatek/base/power/include/upower_v2/mtk_unified_power_data_mt6785.h	2026-12-14 03:37:55.891649086 +0100
++++ b/drivers/misc/mediatek/base/power/include/upower_v2/mtk_unified_power_data_mt6785.h	2026-12-14 03:37:55.893598705 +0100
+@@ -39,20 +39,12 @@
+ 			.lkg_pwr = {39842, 39842, 39842, 39842, 39842, 39842} },
+ 		{.cap = 215, .volt = 70000, .dyn_pwr = 35094,
+ 			.lkg_pwr = {41723, 41723, 41723, 41723, 41723, 41723} },
+-		{.cap = 233, .volt = 72500, .dyn_pwr = 41948,
+-			.lkg_pwr = {43791, 43791, 43791, 43791, 43791, 43791} },
+ 		{.cap = 255, .volt = 75000, .dyn_pwr = 49495,
+ 			.lkg_pwr = {45859, 45859, 45859, 45859, 45859, 45859} },
+-		{.cap = 276, .volt = 77500, .dyn_pwr = 57766,
+-			.lkg_pwr = {47927, 47927, 47927, 47927, 47927, 47927} },
+ 		{.cap = 297, .volt = 80000, .dyn_pwr = 66791,
+ 			.lkg_pwr = {49995, 49995, 49995, 49995, 49995, 49995} },
+-		{.cap = 317, .volt = 82500, .dyn_pwr = 76602,
+-			.lkg_pwr = {52446, 52446, 52446, 52446, 52446, 52446} },
+ 		{.cap = 341, .volt = 85625, .dyn_pwr = 90016,
+ 			.lkg_pwr = {55510, 55510, 55510, 55510, 55510, 55510} },
+-		{.cap = 365, .volt = 87500, .dyn_pwr = 101397,
+-			.lkg_pwr = {57349, 57349, 57349, 57349, 57349, 57349} },
+ 		{.cap = 375, .volt = 90000, .dyn_pwr = 110456,
+ 			.lkg_pwr = {59800, 59800, 59800, 59800, 59800, 59800} },
+ 		{.cap = 387, .volt = 92500, .dyn_pwr = 121370,
+@@ -65,6 +57,14 @@
+ 			.lkg_pwr = {72082, 72082, 72082, 72082, 72082, 72082} },
+ 		{.cap = 435, .volt = 103125, .dyn_pwr = 174095,
+ 			.lkg_pwr = {76151, 76151, 76151, 76151, 76151, 76151} },
++		{.cap = 457, .volt = 111250, .dyn_pwr = 212739,
++			.lkg_pwr = {76151, 76151, 76151, 76151, 76151, 76151} },
++		{.cap = 478, .volt = 116250, .dyn_pwr = 243353,
++			.lkg_pwr = {76151, 76151, 76151, 76151, 76151, 76151} },
++		{.cap = 489, .volt = 119375, .dyn_pwr = 262445,
++			.lkg_pwr = {76151, 76151, 76151, 76151, 76151, 76151} },
++		{.cap = 500, .volt = 119375, .dyn_pwr = 268277,
++			.lkg_pwr = {76151, 76151, 76151, 76151, 76151, 76151} },
+ 	},
+ 	.lkg_idx = DEFAULT_LKG_IDX,
+ 	.row_num = UPOWER_OPP_NUM,
+@@ -87,20 +87,12 @@
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 215, .volt = 70000, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+-		{.cap = 233, .volt = 72500, .dyn_pwr = 0,
+-			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 255, .volt = 75000, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+-		{.cap = 276, .volt = 77500, .dyn_pwr = 0,
+-			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 297, .volt = 80000, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+-		{.cap = 317, .volt = 82500, .dyn_pwr = 0,
+-			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 341, .volt = 85625, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+-		{.cap = 365, .volt = 87500, .dyn_pwr = 0,
+-			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 375, .volt = 90000, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 387, .volt = 92500, .dyn_pwr = 0,
+@@ -113,6 +105,14 @@
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 435, .volt = 103125, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
++		{.cap = 457, .volt = 111250, .dyn_pwr = 0,
++			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
++		{.cap = 478, .volt = 116250, .dyn_pwr = 0,
++			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
++		{.cap = 489, .volt = 119375, .dyn_pwr = 0,
++			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
++		{.cap = 500, .volt = 119375, .dyn_pwr = 0,
++			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 	},
+ 	.lkg_idx = DEFAULT_LKG_IDX,
+ 	.row_num = UPOWER_OPP_NUM,
+@@ -133,24 +133,14 @@
+ 		.lkg_pwr = {177757, 177757, 177757, 177757, 177757, 177757} },
+ 		{.cap = 495, .volt = 69375, .dyn_pwr = 144408,
+ 		.lkg_pwr = {184214, 184214, 184214, 184214, 184214, 184214} },
+-		{.cap = 537, .volt = 71875, .dyn_pwr = 170323,
+-		.lkg_pwr = {193892, 193892, 193892, 193892, 193892, 193892} },
+-		{.cap = 582, .volt = 74375, .dyn_pwr = 197699,
+-		.lkg_pwr = {203926, 203926, 203926, 203926, 203926, 203926} },
+ 		{.cap = 624, .volt = 77500, .dyn_pwr = 231091,
+ 		.lkg_pwr = {216469, 216469, 216469, 216469, 216469, 216469} },
+ 		{.cap = 663, .volt = 80000, .dyn_pwr = 263734,
+ 		.lkg_pwr = {226503, 226503, 226503, 226503, 226503, 226503} },
+ 		{.cap = 731, .volt = 84375, .dyn_pwr = 325017,
+ 		.lkg_pwr = {245139, 245139, 245139, 245139, 245139, 245139} },
+-		{.cap = 786, .volt = 87500, .dyn_pwr = 376186,
+-		.lkg_pwr = {258451, 258451, 258451, 258451, 258451, 258451} },
+ 		{.cap = 832, .volt = 91250, .dyn_pwr = 437591,
+ 		.lkg_pwr = {275322, 275322, 275322, 275322, 275322, 275322} },
+-		{.cap = 888, .volt = 95625, .dyn_pwr = 519186,
+-		.lkg_pwr = {297101, 297101, 297101, 297101, 297101, 297101} },
+-		{.cap = 914, .volt = 98125, .dyn_pwr = 564684,
+-		.lkg_pwr = {309546, 309546, 309546, 309546, 309546, 309546} },
+ 		{.cap = 939, .volt = 101250, .dyn_pwr = 620182,
+ 		.lkg_pwr = {326261, 326261, 326261, 326261, 326261, 326261} },
+ 		{.cap = 966, .volt = 103750, .dyn_pwr = 671188,
+@@ -159,7 +149,17 @@
+ 		.lkg_pwr = {352095, 352095, 352095, 352095, 352095, 352095} },
+ 		{.cap = 1006, .volt = 108125, .dyn_pwr = 760794,
+ 		.lkg_pwr = {366858, 366858, 366858, 366858, 366858, 366858} },
+-		{.cap = 1024, .volt = 110000, .dyn_pwr = 803493,
++		{.cap = 1019, .volt = 110000, .dyn_pwr = 803493,
++		.lkg_pwr = {377930, 377930, 377930, 377930, 377930, 377930} },
++		{.cap = 1020, .volt = 113750, .dyn_pwr = 922728,
++		.lkg_pwr = {377930, 377930, 377930, 377930, 377930, 377930} },
++		{.cap = 1021, .volt = 115625, .dyn_pwr = 975571,
++		.lkg_pwr = {377930, 377930, 377930, 377930, 377930, 377930} },
++		{.cap = 1022, .volt = 119375, .dyn_pwr = 1087144,
++		.lkg_pwr = {377930, 377930, 377930, 377930, 377930, 377930} },
++		{.cap = 1023, .volt = 119375, .dyn_pwr = 1134412,
++		.lkg_pwr = {377930, 377930, 377930, 377930, 377930, 377930} },
++		{.cap = 1024, .volt = 119375, .dyn_pwr = 1181679,
+ 		.lkg_pwr = {377930, 377930, 377930, 377930, 377930, 377930} },
+ 	},
+ 	.lkg_idx = DEFAULT_LKG_IDX,
+@@ -181,24 +181,14 @@
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 495, .volt = 69375, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+-		{.cap = 537, .volt = 71875, .dyn_pwr = 0,
+-			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+-		{.cap = 582, .volt = 74375, .dyn_pwr = 0,
+-			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 624, .volt = 77500, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 663, .volt = 80000, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 731, .volt = 84375, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+-		{.cap = 786, .volt = 87500, .dyn_pwr = 0,
+-			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 832, .volt = 91250, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+-		{.cap = 888, .volt = 95625, .dyn_pwr = 0,
+-			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+-		{.cap = 914, .volt = 98125, .dyn_pwr = 0,
+-			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 939, .volt = 101250, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 966, .volt = 103750, .dyn_pwr = 0,
+@@ -207,7 +197,17 @@
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 1006, .volt = 108125, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+-		{.cap = 1024, .volt = 110000, .dyn_pwr = 0,
++		{.cap = 1019, .volt = 110000, .dyn_pwr = 0,
++			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
++		{.cap = 1020, .volt = 113750, .dyn_pwr = 0,
++			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
++		{.cap = 1021, .volt = 115625, .dyn_pwr = 0,
++			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
++		{.cap = 1022, .volt = 119375, .dyn_pwr = 0,
++			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
++		{.cap = 1023, .volt = 119375, .dyn_pwr = 0,
++			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
++		{.cap = 1024, .volt = 119375, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 	},
+ 	.lkg_idx = DEFAULT_LKG_IDX,
+@@ -279,20 +279,12 @@
+ 			.lkg_pwr = {39842, 39842, 39842, 39842, 39842, 39842} },
+ 		{.cap = 211, .volt = 70000, .dyn_pwr = 35094,
+ 			.lkg_pwr = {41723, 41723, 41723, 41723, 41723, 41723} },
+-		{.cap = 228, .volt = 72500, .dyn_pwr = 41948,
+-			.lkg_pwr = {43791, 43791, 43791, 43791, 43791, 43791} },
+ 		{.cap = 250, .volt = 75000, .dyn_pwr = 49495,
+ 			.lkg_pwr = {45859, 45859, 45859, 45859, 45859, 45859} },
+-		{.cap = 271, .volt = 77500, .dyn_pwr = 57766,
+-			.lkg_pwr = {47927, 47927, 47927, 47927, 47927, 47927} },
+ 		{.cap = 291, .volt = 80000, .dyn_pwr = 66791,
+ 			.lkg_pwr = {49995, 49995, 49995, 49995, 49995, 49995} },
+-		{.cap = 311, .volt = 82500, .dyn_pwr = 76602,
+-			.lkg_pwr = {52446, 52446, 52446, 52446, 52446, 52446} },
+ 		{.cap = 335, .volt = 85625, .dyn_pwr = 90016,
+ 			.lkg_pwr = {55510, 55510, 55510, 55510, 55510, 55510} },
+-		{.cap = 358, .volt = 87500, .dyn_pwr = 101397,
+-			.lkg_pwr = {57349, 57349, 57349, 57349, 57349, 57349} },
+ 		{.cap = 368, .volt = 90000, .dyn_pwr = 110456,
+ 			.lkg_pwr = {59800, 59800, 59800, 59800, 59800, 59800} },
+ 		{.cap = 380, .volt = 92500, .dyn_pwr = 121370,
+@@ -305,6 +297,14 @@
+ 			.lkg_pwr = {72082, 72082, 72082, 72082, 72082, 72082} },
+ 		{.cap = 427, .volt = 103125, .dyn_pwr = 174095,
+ 			.lkg_pwr = {76151, 76151, 76151, 76151, 76151, 76151} },
++		{.cap = 448, .volt = 111250, .dyn_pwr = 212739,
++			.lkg_pwr = {76151, 76151, 76151, 76151, 76151, 76151} },
++		{.cap = 470, .volt = 116250, .dyn_pwr = 243353,
++			.lkg_pwr = {76151, 76151, 76151, 76151, 76151, 76151} },
++		{.cap = 480, .volt = 119375, .dyn_pwr = 262445,
++			.lkg_pwr = {76151, 76151, 76151, 76151, 76151, 76151} },
++		{.cap = 491, .volt = 119375, .dyn_pwr = 268277,
++			.lkg_pwr = {76151, 76151, 76151, 76151, 76151, 76151} },
+ 	},
+ 	.lkg_idx = DEFAULT_LKG_IDX,
+ 	.row_num = UPOWER_OPP_NUM,
+@@ -327,20 +327,12 @@
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 211, .volt = 70000, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+-		{.cap = 228, .volt = 72500, .dyn_pwr = 0,
+-			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 250, .volt = 75000, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+-		{.cap = 271, .volt = 77500, .dyn_pwr = 0,
+-			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 291, .volt = 80000, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+-		{.cap = 311, .volt = 82500, .dyn_pwr = 0,
+-			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 335, .volt = 85625, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+-		{.cap = 358, .volt = 87500, .dyn_pwr = 0,
+-			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 368, .volt = 90000, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 380, .volt = 92500, .dyn_pwr = 0,
+@@ -353,6 +345,14 @@
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 427, .volt = 103125, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
++		{.cap = 448, .volt = 111250, .dyn_pwr = 0,
++			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
++		{.cap = 470, .volt = 116250, .dyn_pwr = 0,
++			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
++		{.cap = 480, .volt = 119375, .dyn_pwr = 0,
++			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
++		{.cap = 491, .volt = 119375, .dyn_pwr = 0,
++			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 	},
+ 	.lkg_idx = DEFAULT_LKG_IDX,
+ 	.row_num = UPOWER_OPP_NUM,
+@@ -373,24 +373,14 @@
+ 		.lkg_pwr = {177757, 177757, 177757, 177757, 177757, 177757} },
+ 		{.cap = 486, .volt = 69375, .dyn_pwr = 144408,
+ 		.lkg_pwr = {184214, 184214, 184214, 184214, 184214, 184214} },
+-		{.cap = 528, .volt = 71875, .dyn_pwr = 170323,
+-		.lkg_pwr = {193892, 193892, 193892, 193892, 193892, 193892} },
+-		{.cap = 571, .volt = 74375, .dyn_pwr = 197699,
+-		.lkg_pwr = {203926, 203926, 203926, 203926, 203926, 203926} },
+ 		{.cap = 612, .volt = 77500, .dyn_pwr = 231091,
+ 		.lkg_pwr = {216469, 216469, 216469, 216469, 216469, 216469} },
+ 		{.cap = 651, .volt = 80000, .dyn_pwr = 263734,
+ 		.lkg_pwr = {226503, 226503, 226503, 226503, 226503, 226503} },
+ 		{.cap = 717, .volt = 84375, .dyn_pwr = 325017,
+ 		.lkg_pwr = {245139, 245139, 245139, 245139, 245139, 245139} },
+-		{.cap = 771, .volt = 87500, .dyn_pwr = 376186,
+-		.lkg_pwr = {258451, 258451, 258451, 258451, 258451, 258451} },
+ 		{.cap = 817, .volt = 91250, .dyn_pwr = 437591,
+ 		.lkg_pwr = {275322, 275322, 275322, 275322, 275322, 275322} },
+-		{.cap = 872, .volt = 95625, .dyn_pwr = 519186,
+-		.lkg_pwr = {297101, 297101, 297101, 297101, 297101, 297101} },
+-		{.cap = 897, .volt = 98125, .dyn_pwr = 564684,
+-		.lkg_pwr = {309546, 309546, 309546, 309546, 309546, 309546} },
+ 		{.cap = 922, .volt = 101250, .dyn_pwr = 620182,
+ 		.lkg_pwr = {326261, 326261, 326261, 326261, 326261, 326261} },
+ 		{.cap = 948, .volt = 103750, .dyn_pwr = 671188,
+@@ -399,7 +389,17 @@
+ 		.lkg_pwr = {355786, 355786, 355786, 355786, 355786, 355786} },
+ 		{.cap = 999, .volt = 109375, .dyn_pwr = 788990,
+ 		.lkg_pwr = {374239, 374239, 374239, 374239, 374239, 374239} },
+-		{.cap = 1024, .volt = 111875, .dyn_pwr = 847967,
++		{.cap = 1019, .volt = 111875, .dyn_pwr = 847967,
++		.lkg_pwr = {392972, 392972, 392972, 392972, 392972, 392972} },
++		{.cap = 1020, .volt = 113750, .dyn_pwr = 919391,
++		.lkg_pwr = {392972, 392972, 392972, 392972, 392972, 392972} },
++		{.cap = 1021, .volt = 115625, .dyn_pwr = 972042,
++		.lkg_pwr = {392972, 392972, 392972, 392972, 392972, 392972} },
++		{.cap = 1022, .volt = 119375, .dyn_pwr = 1083212,
++		.lkg_pwr = {392972, 392972, 392972, 392972, 392972, 392972} },
++		{.cap = 1023, .volt = 119375, .dyn_pwr = 1130309,
++		.lkg_pwr = {392972, 392972, 392972, 392972, 392972, 392972} },
++		{.cap = 1024, .volt = 119375, .dyn_pwr = 1177405,
+ 		.lkg_pwr = {392972, 392972, 392972, 392972, 392972, 392972} },
+ 	},
+ 	.lkg_idx = DEFAULT_LKG_IDX,
+@@ -421,24 +421,14 @@
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 486, .volt = 69375, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+-		{.cap = 528, .volt = 71875, .dyn_pwr = 0,
+-			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+-		{.cap = 571, .volt = 74375, .dyn_pwr = 0,
+-			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 612, .volt = 77500, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 651, .volt = 80000, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 717, .volt = 84375, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+-		{.cap = 771, .volt = 87500, .dyn_pwr = 0,
+-			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 817, .volt = 91250, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+-		{.cap = 872, .volt = 95625, .dyn_pwr = 0,
+-			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+-		{.cap = 897, .volt = 98125, .dyn_pwr = 0,
+-			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 922, .volt = 101250, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 948, .volt = 103750, .dyn_pwr = 0,
+@@ -447,7 +437,17 @@
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 		{.cap = 999, .volt = 109375, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+-		{.cap = 1024, .volt = 111875, .dyn_pwr = 0,
++		{.cap = 1019, .volt = 111875, .dyn_pwr = 0,
++			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
++		{.cap = 1020, .volt = 113750, .dyn_pwr = 0,
++			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
++		{.cap = 1021, .volt = 115625, .dyn_pwr = 0,
++			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
++		{.cap = 1022, .volt = 119375, .dyn_pwr = 0,
++			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
++		{.cap = 1023, .volt = 119375, .dyn_pwr = 0,
++			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
++		{.cap = 1024, .volt = 119375, .dyn_pwr = 0,
+ 			.lkg_pwr = {0, 0, 0, 0, 0, 0} },
+ 	},
+ 	.lkg_idx = DEFAULT_LKG_IDX,
+diff -ruN a/drivers/misc/mediatek/performance/Kconfig b/drivers/misc/mediatek/performance/Kconfig
+--- a/drivers/misc/mediatek/performance/Kconfig	2026-12-14 03:37:55.891888006 +0100
++++ b/drivers/misc/mediatek/performance/Kconfig	2026-12-14 03:37:55.893843152 +0100
+@@ -1,3 +1,10 @@
++config POX_OVERCLOCK
++	bool
++	depends on CPU_FREQ && MACH_MT6785
++	default y
++	help
++	  Expose the optional Pox CPU overclock operating points.
++
+ config MTK_PERFMGR_TOUCH_BOOST
+ 	tristate "touch boost in performance manager"
+ 	default n
