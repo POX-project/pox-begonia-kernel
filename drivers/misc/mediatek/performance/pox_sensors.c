@@ -6,14 +6,17 @@
  *
  * proximity: 0 measured, 1 always far, 2 always near. The others are 0 or 1.
  * A muted sensor stops sending data; flush events still pass, so the HAL never
- * waits forever. A blocked camera fails to power on. A blocked microphone
+ * waits forever. A blocked camera fails to power on; the camera HAL does not
+ * recover from that by itself, so it is restarted on unblock. A blocked microphone
  * records silence; the modem's call path does not pass through here.
  */
 #include <linux/bitmap.h>
 #include <linux/init.h>
 #include <linux/kernel.h>
 #include <linux/kobject.h>
+#include <linux/pid.h>
 #include <linux/pox_sensors.h>
+#include <linux/sched/signal.h>
 #include <linux/string.h>
 #include <linux/sysfs.h>
 
@@ -68,9 +71,30 @@ int pox_sensor_proximity(int value)
 	}
 }
 
+/* The process that was last refused the camera. */
+static pid_t pox_camera_refused;
+
 bool pox_camera_blocked(void)
 {
-	return READ_ONCE(pox_camera);
+	if (!READ_ONCE(pox_camera))
+		return false;
+	WRITE_ONCE(pox_camera_refused, task_tgid_nr(current));
+	return true;
+}
+
+/* init starts the HAL again, with the camera in a clean state. */
+static void pox_camera_restart_hal(void)
+{
+	pid_t pid = xchg(&pox_camera_refused, 0);
+	struct task_struct *task;
+
+	if (!pid)
+		return;
+	rcu_read_lock();
+	task = find_task_by_pid_ns(pid, &init_pid_ns);
+	if (task && !strcmp(task->group_leader->comm, "camerahalserver"))
+		send_sig(SIGKILL, task, 1);
+	rcu_read_unlock();
 }
 
 bool pox_mic_blocked(void)
@@ -121,6 +145,8 @@ int pox_sensors_apply(const char *buf)
 	for (i = 0; i < ARRAY_SIZE(pox_switches); i++)
 		if (next[i] >= 0)
 			WRITE_ONCE(*pox_switches[i].value, next[i]);
+	if (!READ_ONCE(pox_camera))
+		pox_camera_restart_hal();
 	return 0;
 }
 
