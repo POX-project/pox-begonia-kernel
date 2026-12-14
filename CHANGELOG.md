@@ -7,6 +7,53 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [3.0.0] - Unreleased
+
+### Added
+- **Codec2 and OMX in the base**: one VCU + V4L2 driver that detects the userspace ABI at run time (from `pacman-Sy/kernel_xiaomi_mt6785`). The `c2` patch set is gone.
+- **Droidspaces in the base**: the 4.14 container backports and `droidspaces.config` are part of every variant.
+- **MIUI/HyperOS compatibility in the base**: WLAN module hardening and `miui.config`.
+- **NoMount in the base** (from Core); the root patches no longer carry it.
+- **18 W charging default and the Extreme boot profile** (vanilla).
+- **Unrooted Pox Manager access** (vanilla): the Manager can monitor and change the listed `/proc/perfmgr` controls without root, including a fixed table of kernel settings at `/proc/perfmgr/pox_tune`.
+- **Build channels** (`POX_CHANNEL`): alpha, beta and custom builds are marked in the kernel release and badged in Pox Manager; `/proc/perfmgr/pox_build` reports version, channel and variant.
+- **Root switching from Pox Manager**: a release ships two zips, `Pox-<codename>-vanilla.zip` and `Pox-<codename>-root.zip` (APatch, FolkPatch or BakaSU, chosen in the Manager), each with a `.sha256`.
+
+- **Overclock is one switch in the Manager** (experimental, up to 2.3 / 2.5 GHz CPU and 1.1 GHz GPU), off at every boot and also available without root. Release builds include it in both zips. With the switch off, clocks stay at stock.
+
+### Fixed
+- **CPU clock limits**: MediaTek's power manager ignored the minimum and maximum clock settings; unrooted and rooted writes now go through its own limit node, and resetting releases the limit.
+- **Swappiness** is offered up to 100, the most this kernel accepts.
+- **Video on OMX ROMs**: the merged Codec2 driver had dropped `IPI_VDEC_S263` and `IPI_VDEC_XVID`, shifting every later message ID, so the OMX `vpud` never answered and hardware encoding failed. The kernel keeps the original numbering and translates it for Codec2 `vpud`; the S263 and XVID decoder cases are restored.
+
+### Security
+- The unrooted kernel verifies the Manager's APK itself (pinned certificate, RSA signature and whole-file digest); it no longer trusts a package name.
+- The Manager registers itself, and only for its own APK. Unrooted access no longer depends on a boot script, which this device's ramdisk never ran.
+- A settings node opened by one process and written by another is refused.
+- `release` builds refuse to trust the Android debug certificate.
+- The torch nodes are writable only by the Manager and root on unrooted builds; before, any app could write them.
+
+### Changed
+- `miui`, `droidspaces` and `c2` are still accepted in `VARIANT` and do nothing. Only `debloat` and `overclock` remain optional.
+
+---
+
+## [2.0.0] - 2026-11-28
+
+### Added
+- **Single-Base + Modular Patch Architecture**: Consolidated onto the `main` base branch with build-time patch sets under `patches/` (`apatch`, `folkpatch`, `ksu`, `debloat`, `overclock`, `droidspaces`, `miui`, `c2`) and deterministic reversal via `./build.sh unvariant`.
+- **`overclock` Patch Set**: MT6785 CPU (2.15 GHz little / 2.30 GHz big / 1.5 GHz CCI), GPU (950 MHz), EEM `VMAX=0x7F`, thermal/PBM/PPM/GED/FPSGO/charger throttle removal (retaining 500 mA USB SDP cap).
+- **`droidspaces` Patch Set**: Linux 4.14 container syscall backports (`waitid(P_PIDFD)`, `CLONE_PIDFD`, `STATX_MNT_ID`, `utimensat(AT_EMPTY_PATH)`, `faccessat2`, `pidfd_send_signal`, nexthop netlink + SELinux `nlmsgtab`, cgroup prefix fix) and `droidspaces.config`.
+- **`debloat` Patch Set**: Extracted Sultan debloat (`CONFIG_SULTAN_DEBLOAT`, `CONFIG_SULTAN_NO_LOGS`), `debloat.config` fragment, sched rotation skip, and MTK log trimming into optional `patches/debloat.patch` (activated via `VARIANT=...,debloat` / `sultan`).
+- **GitHub Actions CI/CD**: Automated matrix builds in `.github/workflows/build.yml` with Actions artifacts, Gofile mirroring, single-message Telegram notifications, and GitHub Release uploads.
+
+### Changed
+- **Compiler Toolchain**: Upgraded to pinned TheRagingBeast TRB Clang 18 (`voltageos/clang` @ `b0fa406b`) with `CROSS_COMPILE=aarch64-linux-gnu-`, dropping GCC 4.9.
+- **Root Stack (`ksu`)**: Switched `ksu.patch` to BakaSU + SuSFS v2.4.0 + NoMount v2.3.1 with `kernel/reboot.c` `KSU_INSTALL_MAGIC1` guard.
+- **Unified Defconfigs**: Merged Core (`pacman-Sy/kernel_xiaomi_mt6785`) with POX feature cherry-picks (HZ 300, WALT, BBR, BFQ/NOOP, F2FS compression, EROFS, SquashFS, CIFS, USB OTG net/serial, ARM64 crypto) across `begonia_user_defconfig`, `begonia_apatch_defconfig`, and `bakasu_defconfig`, keeping standard diagnostics active on base until `debloat` is selected.
+
+---
+
 ## [1.0.0-Beta] - 2026-10-13
 
 > *"We aim for stability, not for anything else."* — **Stand for Justice. Free Palestine 🇵🇸**
