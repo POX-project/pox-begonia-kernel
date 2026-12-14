@@ -58,21 +58,19 @@ When `debloat` (or `sultan`) is included in `VARIANT`, `patches/debloat.patch` a
 
 ### `overclock` in detail
 
-An experimental maximum overclock, off at every boot. The top steps are beyond
-anything MediaTek rates this chip for and stability varies from phone to phone:
-a step that is too high freezes or reboots the device.
+Off at every boot.
 
-| Part | Stock | Overclock steps | Highest voltage |
+| Part | Stock | With the switch | Voltage |
 | --- | --- | --- | --- |
-| Little cores (A55) | 2.00 GHz | 2.10, 2.20, 2.25, 2.30 GHz | 1.194 V, the regulator ceiling |
-| Big cores (A76) | 2.05 GHz | 2.15, 2.20, 2.30, 2.40, 2.50 GHz | 1.194 V, the regulator ceiling |
-| GPU (Mali-G76) | 806 MHz | 820 MHz to 1.1 GHz | 0.95 V |
+| GPU (Mali-G76) | 806 MHz | 821, 835 or 850 MHz | factory table, 0.80 V at most |
+| CPU | 2.00 / 2.05 GHz | unchanged | unchanged |
 
-With the switch off, clocks stay at stock. The added steps make room in the
-16-entry CPU tables by dropping some low and middle steps; the thermal daemon's
-caps and the 0.8 V step used by boot calibration are kept. Switching it on also
-lifts the skin-temperature clock cap. Junction-temperature, power and charger
-protections stay in place.
+The CPU has no overclock: the chip's power-controller firmware holds it at
+stock, so higher table entries only added heat.
+
+The same build option adds `/sys/kernel/pox_thermal_off`, which lifts the CPU
+thermal budget, the GPU thermal limit and the skin-temperature cap. The
+over-temperature shutdown and the battery and charger limits stay in place.
 
 In Pox Manager, open **Tune → Overclock**. The root-owned
 `/sys/kernel/pox_overclock` node and the `overclock=` key of

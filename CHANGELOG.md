@@ -19,7 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Build channels** (`POX_CHANNEL`): alpha, beta and custom builds are marked in the kernel release and badged in Pox Manager; `/proc/perfmgr/pox_build` reports version, channel and variant.
 - **Root switching from Pox Manager**: a release ships two zips, `Pox-<codename>-vanilla.zip` and `Pox-<codename>-root.zip` (APatch, FolkPatch or BakaSU, chosen in the Manager), each with a `.sha256`.
 
-- **Overclock is one switch in the Manager** (experimental, up to 2.3 / 2.5 GHz CPU and 1.1 GHz GPU), off at every boot and also available without root. Release builds include it in both zips. With the switch off, clocks stay at stock.
+- **GPU overclock in the Manager**: 821, 835 or 850 MHz (stock 806) on the factory voltage table, off at every boot and also available without root. Release builds include it in both zips. The CPU stays at stock: this chip's firmware does not run it faster.
+- **Thermal throttling switch**, off at every boot. The emergency shutdown and the battery and charger limits stay on.
+- **Sensor switches** for camera, microphone, motion, light and proximity, and per-app profiles.
+- **USB gadget functions** for webcam (UVC), USB Audio 2.0 and printer.
+- Fixes: system suspend aborted by the charger poll alarm, a wrong error from the display repaint call, a boot-time crash in the CPU boost code, and two video-scaler (MDP) checks.
 
 ### Fixed
 - **CPU clock limits**: MediaTek's power manager ignored the minimum and maximum clock settings; unrooted and rooted writes now go through its own limit node, and resetting releases the limit.

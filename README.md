@@ -105,7 +105,7 @@ Codec2, MIUI/HyperOS compatibility and Droidspaces are built into every variant;
 | Token | Patch Applied | Purpose |
 | :--- | :--- | :--- |
 | `debloat` (`sultan`) | `debloat.patch` | Optional Sultan debloat + `SULTAN_NO_LOGS` log stripping, sched rotation skip, and `debloat.config` fragment |
-| `overclock` (`oc`) | `overclock.patch` | Experimental overclock: up to 2.3 GHz little, 2.5 GHz big, 1.1 GHz GPU. Off at boot; switch it on in Pox Manager (works without root). Release builds include it. |
+| `overclock` (`oc`) | `overclock.patch` | GPU overclock to 821, 835 or 850 MHz (stock 806) using the factory voltage table, and a switch that turns thermal throttling off. Both are off at boot; switch them on in Pox Manager (works without root). The CPU stays at stock clocks. Release builds include it. |
 
 ---
 
