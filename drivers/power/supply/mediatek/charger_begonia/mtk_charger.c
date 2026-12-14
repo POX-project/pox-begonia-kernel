@@ -1994,28 +1994,29 @@ static void kpoc_power_off_check(struct charger_manager *info)
 static int charger_pm_event(struct notifier_block *notifier,
 			unsigned long pm_event, void *unused)
 {
-	struct timespec now;
-
 	switch (pm_event) {
 	case PM_SUSPEND_PREPARE:
 		pinfo->is_suspend = true;
+		/*
+		 * The charger poll alarm is armed with a short fuse (10-20 s).
+		 * If it is still pending when the PM core reaches alarmtimer,
+		 * alarmtimer_suspend() returns -EBUSY (any alarm less than 2 s
+		 * away) and the whole system suspend is aborted.  That abort is
+		 * what interrupts the display self-refresh/repaint handshake.
+		 * Drop the alarm before device suspend; the charger thread will
+		 * arm it again after resume for the next poll.
+		 */
+		alarm_cancel(&pinfo->charger_timer);
 		chr_debug("%s: enter PM_SUSPEND_PREPARE\n", __func__);
 		break;
 	case PM_POST_SUSPEND:
 		pinfo->is_suspend = false;
 		chr_debug("%s: enter PM_POST_SUSPEND\n", __func__);
-		get_monotonic_boottime(&now);
-
-		if (timespec_compare(&now, &pinfo->endtime) >= 0 &&
-			pinfo->endtime.tv_sec != 0 &&
-			pinfo->endtime.tv_nsec != 0) {
-			chr_err("%s: alarm timeout, wake up charger\n",
-				__func__);
-			__pm_relax(&pinfo->charger_wakelock);
-			pinfo->endtime.tv_sec = 0;
-			pinfo->endtime.tv_nsec = 0;
-			_wake_up_charger(pinfo);
-		}
+		/*
+		 * The poll alarm was cancelled above, so always run the charger
+		 * now: it checks the battery again and re-arms the alarm.
+		 */
+		_wake_up_charger(pinfo);
 		break;
 	default:
 		break;
@@ -2051,6 +2052,11 @@ static void mtk_charger_start_timer(struct charger_manager *info)
 {
 	struct timespec time, time_now;
 	ktime_t ktime;
+
+	/* Never leave a wakeup alarm armed across a system suspend attempt,
+	 * see charger_pm_event(PM_SUSPEND_PREPARE). */
+	if (info->is_suspend)
+		return;
 
 	get_monotonic_boottime(&time_now);
 	time.tv_sec = info->polling_interval;
