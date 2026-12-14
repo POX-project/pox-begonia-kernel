@@ -202,6 +202,14 @@ jobs:
         run: |
           set -euo pipefail
           git apply tools/devtest/testonly.patch
+          # fastboot boot delivers no ramdisk, so reserve a built-in slot for
+          # one. It is filled on the tester's machine; no ramdisk is uploaded.
+          slot="$GITHUB_WORKSPACE/ramslot.cpio"
+          printf 'POXRAMSLOT' > "$slot"
+          truncate -s 4M "$slot"
+          for cfg in arch/arm64/configs/begonia_apatch_defconfig arch/arm64/configs/begonia_user_defconfig; do
+            printf 'CONFIG_INITRAMFS_SOURCE="%s"\nCONFIG_INITRAMFS_COMPRESSION_NONE=y\n' "$slot" >> "$cfg"
+          done
           if [[ "$DEVTEST" == leakcheck ]]; then
             for cfg in arch/arm64/configs/begonia_apatch_defconfig arch/arm64/configs/begonia_user_defconfig; do
               printf '%s\n' CONFIG_DEBUG_FS=y CONFIG_DEBUG_KMEMLEAK=y CONFIG_DEBUG_KMEMLEAK_EARLY_LOG_SIZE=16000 \
