@@ -30,6 +30,12 @@ unzip -p "$ZIPFILE" "flavors/$pick.zip" > "$inner" &&
 unzip -p "$inner" META-INF/com/google/android/update-binary > "$work/update-binary" &&
 [ -s "$work/update-binary" ] || { say "! This zip has no installer for $pick."; rm -rf "$work"; exit 1; }
 
+# Its kernel sits in the shared archive; unpack that one with the installer's busybox.
+unzip -p "$inner" tools/busybox > "$work/busybox" && chmod 755 "$work/busybox" &&
+unzip -p "$ZIPFILE" kernels.tar.xz | "$work/busybox" unxz -c | "$work/busybox" tar -xOf - "$pick" > "$work/kernel" &&
+[ -s "$work/kernel" ] || { say "! Could not unpack the kernel for $pick."; rm -rf "$work"; exit 1; }
+export POX_KERNEL="$work/kernel"
+
 say " Root solution: $pick"
 if [ -n "$AKHOME" ]; then export AKHOME="$work/ak3"; fi
 sh "$work/update-binary" "$1" "$OUTFD" "$inner"

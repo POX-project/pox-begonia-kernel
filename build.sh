@@ -956,7 +956,24 @@ package_zip() {
     rm -rf "$stage"
     mkdir -p "$stage"
     cp -r "$AK3_DIR/." "$stage/"
-    cp "$image" "$stage/Image.gz-dtb"
+    # The kernel travels xz compressed and the installer rebuilds Image.gz-dtb:
+    # a quarter smaller to download than the gzip image the boot partition holds.
+    python3 - "$image" "$stage" <<'SPLIT_EOF'
+import hashlib, sys, zlib
+image, stage = sys.argv[1:]
+data = open(image, 'rb').read()
+gz = zlib.decompressobj(31)
+raw = gz.decompress(data) + gz.flush()
+if not gz.eof or not gz.unused_data.startswith(b'\xd0\x0d\xfe\xed'):
+    sys.exit('Image.gz-dtb is not a gzip kernel followed by a device tree')
+open(stage + '/pox-kernel.raw', 'wb').write(raw)
+open(stage + '/pox-kernel.dtb', 'wb').write(gz.unused_data)
+open(stage + '/pox-kernel.sha256', 'w').write(hashlib.sha256(raw).hexdigest() + '\n')
+SPLIT_EOF
+    xz -9e -T1 --check=crc32 -c "$stage/pox-kernel.raw" > "$stage/pox-kernel.xz"
+    rm -f "$stage/pox-kernel.raw"
+    # Logical partition and A/B snapshot tools: this phone only ever writes boot.
+    rm -f "$stage/tools/snapshotupdater_static" "$stage/tools/lptools_static" "$stage/tools/httools_static"
 
     # Bundle the manager package described by root/<flavor>.env. Its release
     # artifact is an APK that is also a flashable recovery zip; stage it with
@@ -1110,6 +1127,15 @@ ui_print " [*] [1/4] Configuring ramdisk permissions & ownership...";
 ui_print "     - Target partition: /dev/block/by-name/boot (A-only)";
 chmod -R 750 \$RAMDISK/*;
 chown -R root:root \$RAMDISK/*;
+
+## Rebuild the boot partition's kernel from the compressed one. The root zip
+## hands over an already unpacked copy in POX_KERNEL.
+ui_print " [*] Unpacking the kernel...";
+cd \$AKHOME;
+if [ -n "\$POX_KERNEL" ]; then mv -f "\$POX_KERNEL" pox-kernel.raw; else unxz -c pox-kernel.xz > pox-kernel.raw; fi;
+[ "\$(sha256sum < pox-kernel.raw | cut -d' ' -f1)" = "\$(cat pox-kernel.sha256)" ] || abort "Kernel failed its checksum. Aborting...";
+gzip -9 -n -c pox-kernel.raw > Image.gz-dtb && cat pox-kernel.dtb >> Image.gz-dtb || abort "Could not rebuild the kernel. Aborting...";
+rm -f pox-kernel.raw pox-kernel.xz;
 
 ## AnyKernel install
 ui_print " [*] [2/4] Dumping and unpacking current boot image...";
