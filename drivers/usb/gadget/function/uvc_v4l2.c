@@ -297,7 +297,11 @@ uvc_v4l2_open(struct file *file)
 	handle->device = &uvc->video;
 	file->private_data = &handle->vfh;
 
-	uvc_function_connect(uvc);
+	/* the function may have been unbound since the core looked */
+	mutex_lock(&uvc->video.mutex);
+	if (video_is_registered(vdev))
+		uvc_function_connect(uvc);
+	mutex_unlock(&uvc->video.mutex);
 	return 0;
 }
 
@@ -309,11 +313,16 @@ uvc_v4l2_release(struct file *file)
 	struct uvc_file_handle *handle = to_uvc_file_handle(file->private_data);
 	struct uvc_video *video = handle->device;
 
-	uvc_function_disconnect(uvc);
-
+	/*
+	 * After an unbind the USB side is gone and the stream already stopped,
+	 * and a rebound function must not be touched by an old handle.
+	 */
 	mutex_lock(&video->mutex);
-	uvcg_video_enable(video, 0);
-	uvcg_free_buffers(&video->queue);
+	if (video_is_registered(vdev)) {
+		uvc_function_disconnect(uvc);
+		uvcg_video_enable(video, 0);
+		uvcg_free_buffers(&video->queue);
+	}
 	mutex_unlock(&video->mutex);
 
 	file->private_data = NULL;

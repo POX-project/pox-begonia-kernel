@@ -140,7 +140,11 @@ enum uvc_state {
 struct uvc_device {
 	/* allocated per bind: a registered video device cannot be reused */
 	struct video_device *vdev;
-	struct v4l2_device v4l2_dev;
+	/* per bind too: it is put after the video device's release callback */
+	struct v4l2_device *v4l2_dev;
+	/* video devices some file handle still holds; they point into this */
+	atomic_t vdevs;
+	wait_queue_head_t closed;
 	enum uvc_state state;
 	struct usb_function func;
 	struct uvc_video video;
