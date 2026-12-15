@@ -1134,6 +1134,11 @@ ui_print " [*] Unpacking the kernel...";
 cd \$AKHOME;
 if [ -n "\$POX_KERNEL" ]; then mv -f "\$POX_KERNEL" pox-kernel.raw; else unxz -c pox-kernel.xz > pox-kernel.raw; fi;
 [ "\$(sha256sum < pox-kernel.raw | cut -d' ' -f1)" = "\$(cat pox-kernel.sha256)" ] || abort "Kernel failed its checksum. Aborting...";
+## A test kernel (dead-man timer, empty built-in ramdisk) only boots when RAM-booted
+## from a PC. Flashed, it leaves the phone dark. Never let one reach the partition.
+if grep -q -e "pox_test: skip_initramfs" -e POXRAMSLOT pox-kernel.raw; then
+    abort "This is a TEST kernel for RAM-boot only. Flashing it would brick the phone. Aborting...";
+fi;
 gzip -9 -n -c pox-kernel.raw > Image.gz-dtb && cat pox-kernel.dtb >> Image.gz-dtb || abort "Could not rebuild the kernel. Aborting...";
 rm -f pox-kernel.raw pox-kernel.xz;
 
