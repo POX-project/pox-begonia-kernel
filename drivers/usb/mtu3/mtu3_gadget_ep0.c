@@ -541,9 +541,16 @@ static void ep0_rx_state(struct mtu3 *mtu)
 
 	csr = mtu3_readl(mbase, U3D_EP0CSR) & EP0_W1C_BITS;
 	mreq = next_ep0_request(mtu);
+	/*
+	 * A gadget driver that answers from userspace (UVC) queues its request
+	 * after the data has arrived. Leave the packet in the FIFO, which NAKs
+	 * the host, until ep0_queue() comes to read it.
+	 */
+	if (!mreq)
+		return;
 	req = &mreq->request;
 
-	/* read packet and ack; or stall because of gadget driver bug */
+	/* read packet and ack */
 	if (req) {
 		void *buf = req->buf + req->actual;
 		unsigned int len = req->length - req->actual;
@@ -568,9 +575,6 @@ static void ep0_rx_state(struct mtu3 *mtu)
 		} else {
 			req = NULL;
 		}
-	} else {
-		csr |= EP0_RXPKTRDY | EP0_SENDSTALL;
-		dev_dbg(mtu->dev, "%s: SENDSTALL\n", __func__);
 	}
 
 	mtu3_writel(mbase, U3D_EP0CSR, csr);
@@ -745,6 +749,13 @@ irqreturn_t mtu3_ep0_isr(struct mtu3 *mtu)
 		}
 		break;
 	case MU3D_EP0_STATE_RX:
+		if (csr & EP0_SETUPPKTRDY) {
+			/* the host gave up on an unanswered transfer */
+			mtu->ep0_state = MU3D_EP0_STATE_SETUP;
+			ep0_handle_setup(mtu);
+			ret = IRQ_HANDLED;
+			break;
+		}
 		/* irq on set rxpktrdy */
 		if (csr & EP0_RXPKTRDY) {
 			ep0_rx_state(mtu);
@@ -830,6 +841,10 @@ static int ep0_queue(struct mtu3_ep *mep, struct mtu3_request *mreq)
 	/* sequence #1, IN ... start writing the data */
 	if (mtu->ep0_state == MU3D_EP0_STATE_TX)
 		ep0_tx_state(mtu);
+	/* control-OUT data that arrived before this request did */
+	else if (mtu->ep0_state == MU3D_EP0_STATE_RX &&
+		 (mtu3_readl(mtu->mac_base, U3D_EP0CSR) & EP0_RXPKTRDY))
+		ep0_rx_state(mtu);
 
 	return 0;
 }
