@@ -13,6 +13,7 @@
 #ifndef _UVC_GADGET_H_
 #define _UVC_GADGET_H_
 
+#include <linux/kref.h>
 #include <linux/ioctl.h>
 #include <linux/types.h>
 #include <linux/usb/ch9.h>
@@ -142,9 +143,8 @@ struct uvc_device {
 	struct video_device *vdev;
 	/* per bind too: it is put after the video device's release callback */
 	struct v4l2_device *v4l2_dev;
-	/* video devices some file handle still holds; they point into this */
-	atomic_t vdevs;
-	wait_queue_head_t closed;
+	/* one for the function, one per video device not yet closed */
+	struct kref ref;
 	enum uvc_state state;
 	struct usb_function func;
 	struct uvc_video video;

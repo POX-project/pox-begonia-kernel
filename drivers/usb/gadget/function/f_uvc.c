@@ -415,14 +415,18 @@ uvc_function_disconnect(struct uvc_device *uvc)
  * USB probe and disconnect
  */
 
+static void uvc_device_free(struct kref *ref)
+{
+	kfree(container_of(ref, struct uvc_device, ref));
+}
+
 /* Runs once the node is unregistered and its last file handle is closed */
 static void uvc_vdev_release(struct video_device *vdev)
 {
 	struct uvc_device *uvc = video_get_drvdata(vdev);
 
 	video_device_release(vdev);
-	if (atomic_dec_and_test(&uvc->vdevs))
-		wake_up(&uvc->closed);
+	kref_put(&uvc->ref, uvc_device_free);
 }
 
 static void uvc_v4l2_dev_release(struct v4l2_device *v4l2_dev)
@@ -452,10 +456,10 @@ uvc_register_video(struct uvc_device *uvc)
 	video_set_drvdata(vdev, uvc);
 	uvc->vdev = vdev;
 
-	atomic_inc(&uvc->vdevs);
+	kref_get(&uvc->ref);
 	ret = video_register_device(vdev, VFL_TYPE_GRABBER, -1);
 	if (ret < 0) {
-		atomic_dec(&uvc->vdevs);
+		kref_put(&uvc->ref, uvc_device_free);
 		uvc->vdev = NULL;
 		video_device_release(vdev);
 	}
@@ -906,11 +910,12 @@ static void uvc_free(struct usb_function *f)
 	struct f_uvc_opts *opts = container_of(f->fi, struct f_uvc_opts,
 					       func_inst);
 	--opts->refcnt;
-	/* an application may still hold the camera open: its handle uses uvc */
-	if (atomic_read(&uvc->vdevs))
-		pr_info("uvc: waiting for the video device to be closed\n");
-	wait_event(uvc->closed, !atomic_read(&uvc->vdevs));
-	kfree(uvc);
+	/*
+	 * An application may still hold the camera open, and its handle uses
+	 * uvc. Removing the function must not wait for it: USB, adb included,
+	 * stays down until we return.
+	 */
+	kref_put(&uvc->ref, uvc_device_free);
 }
 
 static void uvc_unbind(struct usb_configuration *c, struct usb_function *f)
@@ -949,7 +954,7 @@ static struct usb_function *uvc_alloc(struct usb_function_instance *fi)
 		return ERR_PTR(-ENOMEM);
 
 	mutex_init(&uvc->video.mutex);
-	init_waitqueue_head(&uvc->closed);
+	kref_init(&uvc->ref);
 	uvc->state = UVC_STATE_DISCONNECTED;
 	opts = fi_to_f_uvc_opts(fi);
 
