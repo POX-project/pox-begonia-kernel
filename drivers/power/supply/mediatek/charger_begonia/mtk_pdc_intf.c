@@ -279,6 +279,9 @@ int mtk_pdc_get_idx(struct charger_manager *info, int selected_idx,
 	return 0;
 }
 
+extern int pox_charge_mode_get(void);
+extern int pox_fixed_aicr_ma_get(void);
+
 static int mtk_pdc_target_ma(struct charger_manager *info, int idx)
 {
 	extern int pox_fast_charge_get(void);
@@ -291,9 +294,16 @@ static int mtk_pdc_target_ma(struct charger_manager *info, int idx)
 	if (idx < 0 || idx >= cap->nr || cap->max_mv[idx] <= 0)
 		return 0;
 
-	target_watt = pox_fast_charge_get() ? pox_charge_watt_get() : 10;
-	target_watt = min(target_watt, pox_pd_max_watt_get());
-	target_ma = div_u64((u64)target_watt * 1000000, cap->max_mv[idx]);
+	if (pox_charge_mode_get() == 1) {
+		target_ma = pox_fixed_aicr_ma_get();
+	} else {
+		if (pox_charge_mode_get() == 2)
+			target_watt = pox_pd_max_watt_get();
+		else
+			target_watt = pox_fast_charge_get() ? pox_charge_watt_get() : 10;
+		target_watt = min(target_watt, pox_pd_max_watt_get());
+		target_ma = div_u64((u64)target_watt * 1000000, cap->max_mv[idx]);
+	}
 
 	return min((int)cap->ma[idx], target_ma);
 }

@@ -81,6 +81,11 @@ static void _disable_all_charging(struct charger_manager *info)
 		mtk_pdc_reset(info);
 }
 
+extern int pox_charge_mode_get(void);
+extern int pox_fixed_aicr_ma_get(void);
+extern int pox_fixed_ichg_ma_get(void);
+extern int pox_pd_min_watt_get(void);
+
 static void pox_dual_swchg_get_currents(struct charger_manager *info,
 					int *aicr1, int *aicr2,
 					int *ichg1, int *ichg2)
@@ -106,7 +111,7 @@ static bool dual_swchg_check_pd_leave(struct charger_manager *info)
 	struct mtk_pdc *pd = &info->pdc;
 	int ichg = 0;
 
-	if (pd->pd_cap_max_watt < 10000000)
+	if (pd->pd_cap_max_watt < min(10000000, pox_pd_min_watt_get() * 1000000))
 		return true;
 
 	if (info->enable_hv_charging == false)
@@ -135,7 +140,10 @@ static bool check_start_dual_charging_status(struct charger_manager *info)
 		extern int pox_charge_watt_get(void);
 		if (battery_get_bat_voltage() < 3500)
 			return false;
-		if (pox_charge_watt_get() <= 10)
+		if (pox_charge_mode_get() == 1) {
+			if (pox_fixed_aicr_ma_get() <= 1500)
+				return false;
+		} else if (pox_charge_watt_get() <= 10)
 			return false;
 		return true;
 	}
@@ -562,6 +570,37 @@ dual_swchg_select_charging_current_limit(struct charger_manager *info)
 		    pdata->input_current_limit)
 			pdata->input_current_limit =
 					pdata->input_current_limit_by_aicl;
+	}
+
+	/*
+	 * Fixed mode: the user's explicit input/charge current replaces every
+	 * adapter-type guess above (PE constants, AC defaults, watt maths).
+	 * Thermal limits and the USB-host safeguard below still apply.
+	 */
+	if (pox_charge_mode_get() == 1 &&
+	    info->chr_type != STANDARD_HOST && info->chr_type != CHARGING_HOST &&
+	    info->chr_type != CHARGER_UNKNOWN) {
+		int tot_aicr = pox_fixed_aicr_ma_get() * 1000;
+		int tot_ichg = pox_fixed_ichg_ma_get() * 1000;
+		int c1, c2;
+
+		if (tot_ichg <= 2000000) {
+			c1 = tot_ichg;
+			c2 = 0;
+		} else {
+			c1 = min(2400000, tot_ichg / 2 + 50000);
+			c2 = min(2200000, tot_ichg - c1);
+		}
+		pdata->input_current_limit = tot_aicr;
+		pdata2->input_current_limit = tot_aicr;
+		pdata->charging_current_limit = c1;
+		pdata2->charging_current_limit = c2;
+		if (pdata->thermal_input_current_limit != -1 &&
+		    pdata->thermal_input_current_limit < pdata->input_current_limit)
+			pdata->input_current_limit = pdata->thermal_input_current_limit;
+		if (pdata->thermal_charging_current_limit != -1 &&
+		    pdata->thermal_charging_current_limit < pdata->charging_current_limit)
+			pdata->charging_current_limit = pdata->thermal_charging_current_limit;
 	}
 
 done:

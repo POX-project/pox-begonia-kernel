@@ -3677,6 +3677,51 @@ void pox_pd_max_watt_set(int watt)
 }
 EXPORT_SYMBOL(pox_pd_max_watt_set);
 
+/*
+ * Charge mode: 0 = auto (watt target), 1 = fixed (explicit mA values),
+ * 2 = PD (negotiate within pd_min..pd_max watt).
+ */
+static int g_charge_mode;
+static int g_fixed_aicr_ma = 2000;
+static int g_fixed_ichg_ma = 3000;
+
+static void pox_charge_kick(void)
+{
+	if (pinfo) {
+		_mtk_charger_change_current_setting(pinfo);
+		_wake_up_charger(pinfo);
+	}
+}
+
+int pox_charge_mode_get(void) { return g_charge_mode; }
+EXPORT_SYMBOL(pox_charge_mode_get);
+void pox_charge_mode_set(int mode)
+{
+	g_charge_mode = clamp(mode, 0, 2);
+	if (g_charge_mode)
+		g_battery_fast_charge = 1;
+	pox_charge_kick();
+}
+EXPORT_SYMBOL(pox_charge_mode_set);
+
+int pox_fixed_aicr_ma_get(void) { return g_fixed_aicr_ma; }
+EXPORT_SYMBOL(pox_fixed_aicr_ma_get);
+void pox_fixed_aicr_ma_set(int ma)
+{
+	g_fixed_aicr_ma = clamp(ma, 500, 3000);
+	pox_charge_kick();
+}
+EXPORT_SYMBOL(pox_fixed_aicr_ma_set);
+
+int pox_fixed_ichg_ma_get(void) { return g_fixed_ichg_ma; }
+EXPORT_SYMBOL(pox_fixed_ichg_ma_get);
+void pox_fixed_ichg_ma_set(int ma)
+{
+	g_fixed_ichg_ma = clamp(ma, 500, 4200);
+	pox_charge_kick();
+}
+EXPORT_SYMBOL(pox_fixed_ichg_ma_set);
+
 void pox_get_target_currents(int watt, int vbus_mv, int vbat_mv,
 			     int *p_aicr1, int *p_aicr2,
 			     int *p_ichg1, int *p_ichg2)

@@ -3357,6 +3357,41 @@ static const struct file_operations pd_max_watt_proc_fops = {
 	.release = single_release,
 };
 
+
+/* Charge mode / fixed current nodes */
+extern int pox_charge_mode_get(void);
+extern void pox_charge_mode_set(int v);
+extern int pox_fixed_aicr_ma_get(void);
+extern void pox_fixed_aicr_ma_set(int v);
+extern int pox_fixed_ichg_ma_get(void);
+extern void pox_fixed_ichg_ma_set(int v);
+
+#define POX_INT_PROC(name, getf, setf)					\
+static int name##_show(struct seq_file *m, void *v)			\
+{ seq_printf(m, "%d\n", getf()); return 0; }				\
+static int name##_open(struct inode *i, struct file *f)		\
+{ return single_open(f, name##_show, NULL); }				\
+static ssize_t name##_write(struct file *f, const char __user *b,	\
+			    size_t n, loff_t *o)			\
+{									\
+	char buf[16]; int val;						\
+	if (!capable(CAP_SYS_ADMIN)) return -EPERM;			\
+	if (n == 0 || n >= sizeof(buf)) return -EINVAL;		\
+	if (copy_from_user(buf, b, n)) return -EFAULT;			\
+	buf[n] = 0;							\
+	if (kstrtoint(strim(buf), 10, &val) < 0) return -EINVAL;	\
+	setf(val);							\
+	return n;							\
+}									\
+static const struct file_operations name##_fops = {			\
+	.open = name##_open, .read = seq_read, .write = name##_write,	\
+	.llseek = seq_lseek, .release = single_release,		\
+};
+
+POX_INT_PROC(charge_mode, pox_charge_mode_get, pox_charge_mode_set)
+POX_INT_PROC(fixed_aicr_ma, pox_fixed_aicr_ma_get, pox_fixed_aicr_ma_set)
+POX_INT_PROC(fixed_ichg_ma, pox_fixed_ichg_ma_get, pox_fixed_ichg_ma_set)
+
 /* Double-Tap to Wake Interface */
 extern int pox_dt2w_get(void);
 extern int pox_dt2w_set(int enable);
@@ -3826,6 +3861,12 @@ static void pox_config_apply_line(const char *key, const char *val_str)
 		pox_pd_min_watt_set(val);
 	else if (strcmp(key, "pd_max_watt") == 0)
 		pox_pd_max_watt_set(val);
+	else if (strcmp(key, "charge_mode") == 0)
+		pox_charge_mode_set(val);
+	else if (strcmp(key, "fixed_aicr_ma") == 0)
+		pox_fixed_aicr_ma_set(val);
+	else if (strcmp(key, "fixed_ichg_ma") == 0)
+		pox_fixed_ichg_ma_set(val);
 	else if (strcmp(key, "headphone_gain") == 0)
 		pox_headphone_gain_set(val);
 	else if (strcmp(key, "mic_gain") == 0)
@@ -3920,6 +3961,9 @@ static int pox_config_proc_show(struct seq_file *m, void *v)
 	seq_printf(m, "vibrator_strength=%d\n", pox_vibrator_strength_get());
 	seq_printf(m, "camera_4k60=%d\n", camera_4k60_get());
 	seq_printf(m, "camera_log=%d\n", camera_log_get());
+	seq_printf(m, "charge_mode=%d\n", pox_charge_mode_get());
+	seq_printf(m, "fixed_aicr_ma=%d\n", pox_fixed_aicr_ma_get());
+	seq_printf(m, "fixed_ichg_ma=%d\n", pox_fixed_ichg_ma_get());
 	seq_printf(m, "battery_bypass=%d\n", pox_battery_bypass_get());
 	seq_printf(m, "battery_limit=%d\n", pox_battery_limit_get());
 	seq_printf(m, "sched_bore=%d\n", sysctl_sched_bore);
@@ -4202,6 +4246,9 @@ int init_pox_control(struct proc_dir_entry *parent)
 	if (!entry)
 		pr_warn("Failed to create /proc/perfmgr/pd_min_watt\n");
 
+	proc_create("charge_mode", 0644, parent, &charge_mode_fops);
+	proc_create("fixed_aicr_ma", 0644, parent, &fixed_aicr_ma_fops);
+	proc_create("fixed_ichg_ma", 0644, parent, &fixed_ichg_ma_fops);
 	entry = proc_create("pd_max_watt", 0644, parent, &pd_max_watt_proc_fops);
 	if (!entry)
 		pr_warn("Failed to create /proc/perfmgr/pd_max_watt\n");
