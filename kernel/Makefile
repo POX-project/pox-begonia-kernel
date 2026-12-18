@@ -125,8 +125,14 @@ obj-$(CONFIG_HAS_IOMEM) += memremap.o
 
 $(obj)/configs.o: $(obj)/config_data.h
 
+ifdef CONFIG_IKCONFIG_STOCK_DEFCONFIG
+ikconfig-source := $(srctree)/arch/$(SRCARCH)/configs/stock_defconfig
+else
+ikconfig-source := $(KCONFIG_CONFIG)
+endif
+
 targets += config_data.gz
-$(obj)/config_data.gz: $(KCONFIG_CONFIG) FORCE
+$(obj)/config_data.gz: $(ikconfig-source) FORCE
 	$(call if_changed,gzip)
 
       filechk_ikconfiggz = (echo "static const char kernel_config_data[] __used = MAGIC_START"; cat $< | scripts/basic/bin2c; echo "MAGIC_END;")
