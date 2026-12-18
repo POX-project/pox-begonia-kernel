@@ -1530,6 +1530,26 @@ ui_print "     - FPSGO Ultra-Rescue + Mali-G76 MC4 Touch Boost: enabled";
 ui_print "     - Universal USB OTG: DACs, controllers, serial & ethernet active";
 write_boot;
 
+## Compressed swap for rooted installs. Android 16 never loads the ramdisk rc
+## files above (no /init.rc), and some ROMs leave zram unused: without swap the
+## phone runs out of memory and panics.
+if [ -d /data/adb ]; then
+    mkdir -p /data/adb/service.d;
+    cat << 'ZRAM_EOF' > /data/adb/service.d/pox-zram.sh
+#!/system/bin/sh
+# Pox: turn on 4 GB zram swap if the ROM did not. Delete this file to undo.
+(
+  until [ "\$(getprop sys.boot_completed)" = 1 ]; do sleep 5; done
+  sleep 20
+  grep -q zram /proc/swaps && exit 0
+  [ "\$(cat /sys/block/zram0/disksize)" = 0 ] && echo 4294967296 > /sys/block/zram0/disksize
+  mkswap /dev/block/zram0 && swapon /dev/block/zram0
+) &
+ZRAM_EOF
+    chmod 755 /data/adb/service.d/pox-zram.sh;
+    ui_print " [*] Swap: boot script installed (/data/adb/service.d/pox-zram.sh)";
+fi
+
 ## Auto-flash the bundled ${ROOT_LABEL:-root package} after the kernel is written.
 ## The release APK is itself a flashable recovery zip (KernelPatch). Mirror its
 ## update-binary flow: extract its bundled busybox and assets, then run the root
