@@ -569,6 +569,18 @@ config IKCONFIG_PROC
 	  This option enables access to the kernel configuration file
 	  through /proc/config.gz.
 
+config IKCONFIG_STOCK_DEFCONFIG
+	bool "Report the stock configuration in /proc/config.gz"
+	depends on IKCONFIG && ARM64
+	default n
+	help
+	  Embed arch/arm64/configs/stock_defconfig instead of the real
+	  build configuration. MIUI/HyperOS compares /proc/config.gz with
+	  its stock configuration and warns when they differ.
+
+	  The reported options then no longer describe this kernel, and a
+	  newer Android release may reject them. If unsure, say N.
+
 config IKHEADERS
 	tristate "Enable kernel headers through /sys/kernel/kheaders.tar.xz"
 	depends on SYSFS
