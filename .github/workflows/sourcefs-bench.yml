@@ -1,0 +1,399 @@
+name: SourceFS Benchmark (Begonia 4.14)
+
+on:
+  push:
+    branches: [test/sourcefs-bench]
+  workflow_dispatch:
+
+jobs:
+  plain-baseline:
+    name: Plain Baseline (No Cache, No SourceFS)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 50
+          submodules: false
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential cpio curl dwarves flex g++-multilib \
+            gcc-multilib git gnupg gperf libelf-dev libncurses-dev libssl-dev \
+            lz4 make pahole python3 python-is-python3 unzip xz-utils zip zstd
+
+      - name: Restore toolchain cache
+        id: toolchain-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            kerdevdep/clang
+            kerdevdep/anykernel
+          key: kerdevdep-trb-clang-b0fa406b
+
+      - name: Ensure toolchain present
+        if: steps.toolchain-cache.outputs.cache-hit != 'true'
+        run: bash kerdevdep/setup_kerdevdep.sh
+
+      - name: Benchmark plain checkout & cold build
+        run: |
+          set -euo pipefail
+          uname -a
+          echo "CPUs: $(nproc)"
+          free -h
+
+          t0=$(date +%s.%N)
+          git clone -q --local --no-hardlinks "$GITHUB_WORKSPACE" /tmp/plain-co
+          t1=$(date +%s.%N)
+          CO_TIME=$(python3 -c "print(f'{${t1}-${t0}:.3f}')")
+          CO_DISK=$(du -sh /tmp/plain-co | awk '{print $1}')
+
+          t0=$(date +%s.%N)
+          git -C /tmp/plain-co status --porcelain >/dev/null
+          t1=$(date +%s.%N)
+          STATUS_TIME=$(python3 -c "print(f'{${t1}-${t0}:.3f}')")
+
+          TC="$GITHUB_WORKSPACE/kerdevdep/clang"
+          PATH_CLEAN="$TC/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          LD_CLEAN="$TC/lib64"
+          OUT=/tmp/plain-co/out
+          mkdir -p "$OUT"
+
+          cd /tmp/plain-co
+          t0=$(date +%s.%N)
+          env -i PATH="$PATH_CLEAN" LD_LIBRARY_PATH="$LD_CLEAN" HOME="$HOME" TMPDIR=/tmp \
+            ARCH=arm64 CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
+            KBUILD_BUILD_USER=Pox KBUILD_BUILD_HOST=Poxproject \
+            KBUILD_BUILD_TIMESTAMP="Thu Jan 1 00:00:00 UTC 1970" KBUILD_BUILD_VERSION=1 \
+            make O="$OUT" ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- begonia_user_defconfig
+          for frag in arch/arm64/configs/pox_core.config arch/arm64/configs/droidspaces.config arch/arm64/configs/miui.config; do
+            [[ -f "$frag" ]] && sh scripts/kconfig/merge_config.sh -m -O "$OUT" "$OUT/.config" "$frag" >/dev/null
+          done
+          ./scripts/config --file "$OUT/.config" \
+            --disable LLVM_POLLY --disable INLINE_OPTIMIZATION \
+            --enable SECTION_MISMATCH_WARN_ONLY --disable FORTIFY_SOURCE --disable MTK_CHARGER_UNLIMITED
+          env -i PATH="$PATH_CLEAN" LD_LIBRARY_PATH="$LD_CLEAN" HOME="$HOME" TMPDIR=/tmp \
+            ARCH=arm64 CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
+            KBUILD_BUILD_USER=Pox KBUILD_BUILD_HOST=Poxproject \
+            KBUILD_BUILD_TIMESTAMP="Thu Jan 1 00:00:00 UTC 1970" KBUILD_BUILD_VERSION=1 \
+            make O="$OUT" ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          t1=$(date +%s.%N)
+          CFG_TIME=$(python3 -c "print(f'{${t1}-${t0}:.3f}')")
+
+          t0=$(date +%s.%N)
+          env -i PATH="$PATH_CLEAN" LD_LIBRARY_PATH="$LD_CLEAN" HOME="$HOME" TMPDIR=/tmp \
+            ARCH=arm64 CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
+            KBUILD_BUILD_USER=Pox KBUILD_BUILD_HOST=Poxproject \
+            KBUILD_BUILD_TIMESTAMP="Thu Jan 1 00:00:00 UTC 1970" KBUILD_BUILD_VERSION=1 \
+            make O="$OUT" ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)"
+          t1=$(date +%s.%N)
+          BUILD_TIME=$(python3 -c "print(f'{${t1}-${t0}:.3f}')")
+
+          IMG="$OUT/arch/arm64/boot/Image.gz-dtb"
+          IMG_SIZE=$(stat -c%s "$IMG")
+          IMG_SHA=$(sha256sum "$IMG" | awk '{print $1}')
+
+          {
+            echo "=== PLAIN BASELINE METRICS ==="
+            echo "checkout_time_s=$CO_TIME"
+            echo "checkout_disk=$CO_DISK"
+            echo "git_status_s=$STATUS_TIME"
+            echo "config_time_s=$CFG_TIME"
+            echo "cold_build_time_s=$BUILD_TIME"
+            echo "image_bytes=$IMG_SIZE"
+            echo "image_sha256=$IMG_SHA"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  sourcefs-cold:
+    name: SourceFS Cold Build + Save Cache
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 50
+          submodules: false
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential cpio curl dwarves flex fuse3 g++-multilib \
+            gcc-multilib git gnupg gperf libelf-dev libncurses-dev libssl-dev \
+            lz4 make pahole python3 python-is-python3 unzip xz-utils zip zstd
+          ls -la /dev/fuse
+
+      - name: Build SourceFS (release)
+        run: |
+          set -euo pipefail
+          cd .sourcefs-bench
+          cargo build --release
+          cp target/release/sourcefs /tmp/sourcefs
+          chmod +x /tmp/sourcefs
+
+      - name: Upload SourceFS binary
+        uses: actions/upload-artifact@v4
+        with:
+          name: sourcefs-bin
+          path: /tmp/sourcefs
+          retention-days: 1
+
+      - name: Restore toolchain cache
+        id: toolchain-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            kerdevdep/clang
+            kerdevdep/anykernel
+          key: kerdevdep-trb-clang-b0fa406b
+
+      - name: Ensure toolchain present
+        if: steps.toolchain-cache.outputs.cache-hit != 'true'
+        run: bash kerdevdep/setup_kerdevdep.sh
+
+      - name: Benchmark SourceFS mount & cold build
+        run: |
+          set -euo pipefail
+          uname -a
+          echo "CPUs: $(nproc)"
+          free -h
+
+          SFS=/tmp/sourcefs
+          MNT=/tmp/sfs-mnt
+          STORE=/tmp/sfs-store
+          CACHE=/tmp/sfs-cache
+          mkdir -p "$CACHE"
+
+          t0=$(date +%s.%N)
+          SOURCEFS_CACHE="$CACHE" "$SFS" mount "$GITHUB_WORKSPACE" "$MNT" --store "$STORE"
+          t1=$(date +%s.%N)
+          MOUNT_TIME=$(python3 -c "print(f'{${t1}-${t0}:.3f}')")
+          MOUNT_DISK=$(du -sh "$STORE" | awk '{print $1}')
+          echo "--- sourcefs status after mount ---"
+          "$SFS" status "$MNT"
+
+          t0=$(date +%s.%N)
+          git -C "$MNT" status --porcelain >/dev/null
+          t1=$(date +%s.%N)
+          STATUS_COLD=$(python3 -c "print(f'{${t1}-${t0}:.3f}')")
+
+          t0=$(date +%s.%N)
+          git -C "$MNT" status --porcelain >/dev/null
+          t1=$(date +%s.%N)
+          STATUS_WARM=$(python3 -c "print(f'{${t1}-${t0}:.3f}')")
+
+          TC="$GITHUB_WORKSPACE/kerdevdep/clang"
+          PATH_CLEAN="$TC/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          LD_CLEAN="$TC/lib64"
+          OUT="$MNT/out"
+          mkdir -p "$OUT"
+
+          cd "$MNT"
+          t0=$(date +%s.%N)
+          env -i PATH="$PATH_CLEAN" LD_LIBRARY_PATH="$LD_CLEAN" HOME="$HOME" TMPDIR=/tmp \
+            ARCH=arm64 CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
+            KBUILD_BUILD_USER=Pox KBUILD_BUILD_HOST=Poxproject \
+            KBUILD_BUILD_TIMESTAMP="Thu Jan 1 00:00:00 UTC 1970" KBUILD_BUILD_VERSION=1 \
+            make O="$OUT" ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- begonia_user_defconfig
+          for frag in arch/arm64/configs/pox_core.config arch/arm64/configs/droidspaces.config arch/arm64/configs/miui.config; do
+            [[ -f "$frag" ]] && sh scripts/kconfig/merge_config.sh -m -O "$OUT" "$OUT/.config" "$frag" >/dev/null
+          done
+          ./scripts/config --file "$OUT/.config" \
+            --disable LLVM_POLLY --disable INLINE_OPTIMIZATION \
+            --enable SECTION_MISMATCH_WARN_ONLY --disable FORTIFY_SOURCE --disable MTK_CHARGER_UNLIMITED
+          env -i PATH="$PATH_CLEAN" LD_LIBRARY_PATH="$LD_CLEAN" HOME="$HOME" TMPDIR=/tmp \
+            ARCH=arm64 CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
+            KBUILD_BUILD_USER=Pox KBUILD_BUILD_HOST=Poxproject \
+            KBUILD_BUILD_TIMESTAMP="Thu Jan 1 00:00:00 UTC 1970" KBUILD_BUILD_VERSION=1 \
+            make O="$OUT" ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          t1=$(date +%s.%N)
+          CFG_TIME=$(python3 -c "print(f'{${t1}-${t0}:.3f}')")
+
+          t0=$(date +%s.%N)
+          env -i PATH="$PATH_CLEAN" LD_LIBRARY_PATH="$LD_CLEAN" HOME="$HOME" TMPDIR=/tmp \
+            SOURCEFS_CACHE="$CACHE" SOURCEFS_ROOT="$MNT" \
+            SOURCEFS_FAST=1 SOURCEFS_COMPACT_MISSING=1 \
+            ARCH=arm64 CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
+            KBUILD_BUILD_USER=Pox KBUILD_BUILD_HOST=Poxproject \
+            KBUILD_BUILD_TIMESTAMP="Thu Jan 1 00:00:00 UTC 1970" KBUILD_BUILD_VERSION=1 \
+            make O="$OUT" ARCH=arm64 CC="$SFS run -- clang" CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" </dev/null
+          t1=$(date +%s.%N)
+          BUILD_TIME=$(python3 -c "print(f'{${t1}-${t0}:.3f}')")
+
+          IMG="$OUT/arch/arm64/boot/Image.gz-dtb"
+          IMG_SIZE=$(stat -c%s "$IMG")
+          IMG_SHA=$(sha256sum "$IMG" | awk '{print $1}')
+
+          STATS=$(SOURCEFS_CACHE="$CACHE" "$SFS" stats)
+          STATUS_AFTER=$("$SFS" status "$MNT")
+
+          # Strip host-local files before measuring/saving cache
+          rm -rf "$CACHE/log" "$CACHE/stat.idx" "$CACHE/tmp"
+          CACHE_SIZE=$(du -sh "$CACHE" | awk '{print $1}')
+          STORE_AFTER=$(du -sh "$STORE" | awk '{print $1}')
+
+          cd /
+          "$SFS" umount "$MNT"
+
+          {
+            echo "=== SOURCEFS COLD METRICS ==="
+            echo "mount_time_s=$MOUNT_TIME"
+            echo "mount_disk_before=$MOUNT_DISK"
+            echo "mount_disk_after=$STORE_AFTER"
+            echo "git_status_cold_s=$STATUS_COLD"
+            echo "git_status_warm_s=$STATUS_WARM"
+            echo "config_time_s=$CFG_TIME"
+            echo "cold_build_time_s=$BUILD_TIME"
+            echo "cache_size=$CACHE_SIZE"
+            echo "image_bytes=$IMG_SIZE"
+            echo "image_sha256=$IMG_SHA"
+            echo "--- sourcefs stats (cold) ---"
+            echo "$STATS"
+            echo "--- sourcefs status (after cold build) ---"
+            echo "$STATUS_AFTER"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Save SourceFS build cache
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/sfs-cache
+          key: sourcefs-begonia-414-${{ github.run_id }}
+
+  sourcefs-warm:
+    name: SourceFS Warm Build (Restored Cache, Fresh Runner)
+    needs: [sourcefs-cold]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 50
+          submodules: false
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential cpio curl dwarves flex fuse3 g++-multilib \
+            gcc-multilib git gnupg gperf libelf-dev libncurses-dev libssl-dev \
+            lz4 make pahole python3 python-is-python3 unzip xz-utils zip zstd
+
+      - name: Download SourceFS binary
+        uses: actions/download-artifact@v4
+        with:
+          name: sourcefs-bin
+          path: /tmp
+      - run: chmod +x /tmp/sourcefs
+
+      - name: Restore toolchain cache
+        id: toolchain-cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            kerdevdep/clang
+            kerdevdep/anykernel
+          key: kerdevdep-trb-clang-b0fa406b
+
+      - name: Ensure toolchain present
+        if: steps.toolchain-cache.outputs.cache-hit != 'true'
+        run: bash kerdevdep/setup_kerdevdep.sh
+
+      - name: Restore SourceFS build cache
+        id: sfs-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/sfs-cache
+          key: sourcefs-begonia-414-${{ github.run_id }}
+
+      - name: Benchmark SourceFS fresh mount & warm build
+        run: |
+          set -euo pipefail
+          echo "cache-hit=${{ steps.sfs-cache.outputs.cache-hit }}"
+          test "${{ steps.sfs-cache.outputs.cache-hit }}" = "true"
+          uname -a
+          echo "CPUs: $(nproc)"
+          free -h
+
+          SFS=/tmp/sourcefs
+          MNT=/tmp/sfs-mnt
+          STORE=/tmp/sfs-store
+          CACHE=/tmp/sfs-cache
+          CACHE_SIZE=$(du -sh "$CACHE" | awk '{print $1}')
+
+          t0=$(date +%s.%N)
+          SOURCEFS_CACHE="$CACHE" "$SFS" mount "$GITHUB_WORKSPACE" "$MNT" --store "$STORE"
+          t1=$(date +%s.%N)
+          MOUNT_TIME=$(python3 -c "print(f'{${t1}-${t0}:.3f}')")
+          MOUNT_DISK=$(du -sh "$STORE" | awk '{print $1}')
+
+          TC="$GITHUB_WORKSPACE/kerdevdep/clang"
+          PATH_CLEAN="$TC/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+          LD_CLEAN="$TC/lib64"
+          OUT="$MNT/out"
+          mkdir -p "$OUT"
+
+          cd "$MNT"
+          t0=$(date +%s.%N)
+          env -i PATH="$PATH_CLEAN" LD_LIBRARY_PATH="$LD_CLEAN" HOME="$HOME" TMPDIR=/tmp \
+            ARCH=arm64 CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
+            KBUILD_BUILD_USER=Pox KBUILD_BUILD_HOST=Poxproject \
+            KBUILD_BUILD_TIMESTAMP="Thu Jan 1 00:00:00 UTC 1970" KBUILD_BUILD_VERSION=1 \
+            make O="$OUT" ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- begonia_user_defconfig
+          for frag in arch/arm64/configs/pox_core.config arch/arm64/configs/droidspaces.config arch/arm64/configs/miui.config; do
+            [[ -f "$frag" ]] && sh scripts/kconfig/merge_config.sh -m -O "$OUT" "$OUT/.config" "$frag" >/dev/null
+          done
+          ./scripts/config --file "$OUT/.config" \
+            --disable LLVM_POLLY --disable INLINE_OPTIMIZATION \
+            --enable SECTION_MISMATCH_WARN_ONLY --disable FORTIFY_SOURCE --disable MTK_CHARGER_UNLIMITED
+          env -i PATH="$PATH_CLEAN" LD_LIBRARY_PATH="$LD_CLEAN" HOME="$HOME" TMPDIR=/tmp \
+            ARCH=arm64 CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
+            KBUILD_BUILD_USER=Pox KBUILD_BUILD_HOST=Poxproject \
+            KBUILD_BUILD_TIMESTAMP="Thu Jan 1 00:00:00 UTC 1970" KBUILD_BUILD_VERSION=1 \
+            make O="$OUT" ARCH=arm64 CC=clang CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
+          t1=$(date +%s.%N)
+          CFG_TIME=$(python3 -c "print(f'{${t1}-${t0}:.3f}')")
+
+          t0=$(date +%s.%N)
+          env -i PATH="$PATH_CLEAN" LD_LIBRARY_PATH="$LD_CLEAN" HOME="$HOME" TMPDIR=/tmp \
+            SOURCEFS_CACHE="$CACHE" SOURCEFS_ROOT="$MNT" SOURCEFS_EXPLAIN=/tmp/sfs-explain.log \
+            SOURCEFS_FAST=1 SOURCEFS_COMPACT_MISSING=1 \
+            ARCH=arm64 CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- \
+            KBUILD_BUILD_USER=Pox KBUILD_BUILD_HOST=Poxproject \
+            KBUILD_BUILD_TIMESTAMP="Thu Jan 1 00:00:00 UTC 1970" KBUILD_BUILD_VERSION=1 \
+            make O="$OUT" ARCH=arm64 CC="$SFS run -- clang" CLANG_TRIPLE=aarch64-linux-gnu- CROSS_COMPILE=aarch64-linux-gnu- -j"$(nproc)" </dev/null
+          t1=$(date +%s.%N)
+          BUILD_TIME=$(python3 -c "print(f'{${t1}-${t0}:.3f}')")
+
+          IMG="$OUT/arch/arm64/boot/Image.gz-dtb"
+          IMG_SIZE=$(stat -c%s "$IMG")
+          IMG_SHA=$(sha256sum "$IMG" | awk '{print $1}')
+
+          STATS=$(SOURCEFS_CACHE="$CACHE" "$SFS" stats)
+          STATUS_AFTER=$("$SFS" status "$MNT")
+          STORE_AFTER=$(du -sh "$STORE" | awk '{print $1}')
+
+          cd /
+          "$SFS" umount "$MNT"
+
+          {
+            echo "=== SOURCEFS WARM METRICS ==="
+            echo "mount_time_s=$MOUNT_TIME"
+            echo "mount_disk_before=$MOUNT_DISK"
+            echo "mount_disk_after=$STORE_AFTER"
+            echo "cache_size=$CACHE_SIZE"
+            echo "config_time_s=$CFG_TIME"
+            echo "warm_build_time_s=$BUILD_TIME"
+            echo "image_bytes=$IMG_SIZE"
+            echo "image_sha256=$IMG_SHA"
+            echo "--- sourcefs stats (warm) ---"
+            echo "$STATS"
+            echo "--- sourcefs status (after warm build) ---"
+            echo "$STATUS_AFTER"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+          if [[ -f /tmp/sfs-explain.log ]]; then
+            echo "--- top explain reasons (first 30 lines) ---"
+            head -n 30 /tmp/sfs-explain.log
+          fi
